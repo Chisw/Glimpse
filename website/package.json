@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "next dev --hostname 0.0.0.0",
     "build": "next build",
-    "start": "next start --hostname 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test src/core/template/model.test.ts",
     "predev": "tsx scripts/prepare-assets.ts",

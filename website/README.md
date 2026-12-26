@@ -16,11 +16,17 @@ pnpm dev
 ```sh
 pnpm typecheck
 pnpm test
+pnpm run prebuild
 pnpm build
-pnpm start
 ```
 
 `predev` / `prebuild` 仅生成示例模板 JSON。客户端下载通过 `src/features/downloads/config.ts` 中的链接跳转 GitHub Releases，网站不存放或托管二进制安装包；不会重新构建 Android。
+
+## 部署到 Netlify
+
+仓库根目录的 `netlify.toml` 将 `website` 设为构建目录，运行示例生成和 Next.js 静态构建，并发布 `website/out`
+
+连接仓库后部署包含该文件的分支。手工发布时，先在 `website` 中运行 `pnpm run prebuild && pnpm exec next build`，再上传整个 `out` 目录。发布目录根部应有 `index.html`，并包含 `designer.html`、`templates/` 与静态资源
 
 ## 本版设计器
 
