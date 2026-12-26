@@ -1,0 +1,15 @@
+.DS_Store
+app-android/build/
+app-android/local.properties
+app-android/.gradle/
+
+# Website
+website/node_modules/
+website/.next/
+website/out/
+website/*.tsbuildinfo
+website/public/downloads/
+website/public/templates-data/
+website/test-results/
+website/playwright-report/
+website/.env*
