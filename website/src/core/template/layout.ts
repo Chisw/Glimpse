@@ -1,16 +1,23 @@
 import { findNode, type Length, type ResolvedNode, type WidgetNode } from "./model";
+import { paddingValues, type NodePadding } from "./padding";
 import { round2 } from "./numeric";
 import { resolveNodeConstants, type Constants } from "./constants";
 export type Box = { x: number; y: number; width: number; height: number };
 export type Point = { x: number; y: number };
 export const isContainer = (node: WidgetNode) => node.kind === "Panel" || node.kind === "Frame";
+export const clipsChildren = (node: WidgetNode) =>
+  node.kind === "Panel" || node.overflow !== "visible";
+export const canScrollContainer = (node: WidgetNode) =>
+  isContainer(node) && (node.overflow === "auto" || node.overflow === "scroll");
+
 // Children use the padded content frame; resolved coordinates remain in the parent border frame.
-export function contentBox(node: { width: number; height: number; padding?: number }) {
-  const padding = Math.max(0, node.padding ?? 0);
+export function contentBox(node: { width: number; height: number } & NodePadding) {
+  const { top, right, bottom, left } = paddingValues(node);
   return {
-    padding,
-    width: Math.max(0.001, node.width - padding * 2),
-    height: Math.max(0.001, node.height - padding * 2),
+    x: left,
+    y: top,
+    width: Math.max(0.001, node.width - left - right),
+    height: Math.max(0.001, node.height - top - bottom),
   };
 }
 export function pixels(value: Length | undefined, reference: number, fallback = 0): number {
@@ -52,6 +59,7 @@ export function resolveLayout(
       : positioned && node.bottom !== undefined
         ? parentHeight - pixels(node.bottom, parentHeight) - height
         : node.y;
+  const content = contentBox({ ...node, width, height });
   return {
     ...node,
     x,
@@ -59,9 +67,8 @@ export function resolveLayout(
     width,
     height,
     children: node.children?.map((child) => {
-      const content = contentBox({ width, height, padding: node.padding });
       const resolved = resolveLayout(child, content.width, content.height, false, constants);
-      return { ...resolved, x: resolved.x + content.padding, y: resolved.y + content.padding };
+      return { ...resolved, x: resolved.x + content.x, y: resolved.y + content.y };
     }),
   };
 }
@@ -74,14 +81,14 @@ export function parentOf(root: WidgetNode, id: string): WidgetNode | undefined {
 }
 export function boxPatch(
   node: WidgetNode,
-  parent: { width: number; height: number; padding?: number },
+  parent: { width: number; height: number } & NodePadding,
   box: Box,
   constants: Constants = {},
 ): Partial<WidgetNode> {
   const resolved = resolveNodeConstants(node, constants);
   const positioned = node.positionMode === "position";
   const content = contentBox(parent);
-  const local = { ...box, x: box.x - content.padding, y: box.y - content.padding };
+  const local = { ...box, x: box.x - content.x, y: box.y - content.y };
   const preserve = (
     value: number,
     original: Length | undefined,
@@ -167,20 +174,28 @@ export type LayoutEntry = {
   parentMatrix: Matrix;
   bounds: Box;
 };
-export function layoutEntries(root: WidgetNode, scroll: Record<string, Point> = {}): LayoutEntry[] {
+function nodeMatrix(node: ResolvedNode, parentMatrix: Matrix): Matrix {
+  const angle = ((node.rotation ?? 0) * Math.PI) / 180;
+  const a = Math.cos(angle);
+  const b = Math.sin(angle);
+  return multiply(parentMatrix, {
+    a,
+    b,
+    c: -b,
+    d: a,
+    e: node.x + node.width / 2 - (a * node.width) / 2 + (b * node.height) / 2,
+    f: node.y + node.height / 2 - (b * node.width) / 2 - (a * node.height) / 2,
+  });
+}
+
+export function layoutEntries(
+  root: WidgetNode,
+  scroll: Record<string, Point> = {},
+  resolved = resolveLayout(root),
+): LayoutEntry[] {
   const entries: LayoutEntry[] = [];
   function visit(node: ResolvedNode, parentMatrix: Matrix, parent?: ResolvedNode) {
-    const angle = ((node.rotation ?? 0) * Math.PI) / 180;
-    const a = Math.cos(angle),
-      b = Math.sin(angle);
-    const matrix = multiply(parentMatrix, {
-      a,
-      b,
-      c: -b,
-      d: a,
-      e: node.x + node.width / 2 - (a * node.width) / 2 + (b * node.height) / 2,
-      f: node.y + node.height / 2 - (b * node.width) / 2 - (a * node.height) / 2,
-    });
+    const matrix = nodeMatrix(node, parentMatrix);
     const corners = [
       { x: 0, y: 0 },
       { x: node.width, y: 0 },
@@ -208,7 +223,7 @@ export function layoutEntries(root: WidgetNode, scroll: Record<string, Point> = 
       .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0))
       .forEach((child) => visit(child, childMatrix, node));
   }
-  visit(resolveLayout(root), identity);
+  visit(resolved, identity);
   return entries;
 }
 export function topSelection(root: WidgetNode, ids: string[]): string[] {
@@ -223,22 +238,32 @@ export function topSelection(root: WidgetNode, ids: string[]): string[] {
   });
 }
 export function contentExtent(node: ResolvedNode) {
+  const { right, bottom } = paddingValues(node);
   let width = node.width,
     height = node.height;
-  for (const child of node.children ?? []) {
-    if (child.hidden) continue;
-    const angle = ((child.rotation ?? 0) * Math.PI) / 180;
-    const halfWidth =
-      (Math.abs(Math.cos(angle)) * child.width + Math.abs(Math.sin(angle)) * child.height) / 2;
-    const halfHeight =
-      (Math.abs(Math.sin(angle)) * child.width + Math.abs(Math.cos(angle)) * child.height) / 2;
-    width = Math.max(width, child.x + child.width / 2 + halfWidth + (node.padding ?? 0));
-    height = Math.max(height, child.y + child.height / 2 + halfHeight + (node.padding ?? 0));
+  function visit(child: ResolvedNode, parentMatrix: Matrix) {
+    if (child.hidden) return;
+    const matrix = nodeMatrix(child, parentMatrix);
+    for (const corner of rectanglePoints({
+      x: 0,
+      y: 0,
+      width: child.width,
+      height: child.height,
+    })) {
+      const point = transform(matrix, corner);
+      width = Math.max(width, point.x + right);
+      height = Math.max(height, point.y + bottom);
+    }
+    // Visible descendants can extend the nearest scrollable ancestor's content.
+    if (!clipsChildren(child)) {
+      for (const descendant of child.children ?? []) visit(descendant, matrix);
+    }
   }
+  for (const child of node.children ?? []) visit(child, identity);
   return { width, height };
 }
 export function scrollPosition(node: ResolvedNode, stored: Point = { x: 0, y: 0 }): Point {
-  if (node.overflow !== "auto" && node.overflow !== "scroll") return { x: 0, y: 0 };
+  if (!canScrollContainer(node)) return { x: 0, y: 0 };
   const extent = contentExtent(node);
   return {
     x: Math.max(0, Math.min(extent.width - node.width, stored.x)),
@@ -347,8 +372,9 @@ export function marqueeSelection(
   box: Box,
   scroll: Record<string, Point> = {},
   mode: MarqueeMode = "contain",
+  resolved?: ResolvedNode,
 ): string[] {
-  const entries = layoutEntries(root, scroll),
+  const entries = layoutEntries(root, scroll, resolved),
     byId = new Map(entries.map((entry) => [entry.node.id, entry]));
   return topSelection(
     root,
@@ -376,7 +402,7 @@ export function marqueeSelection(
           parent = entry.parent;
         while (parent && visible.length) {
           const ancestor = byId.get(parent.id)!;
-          visible = clipPolygon(visible, entryPoints(ancestor));
+          if (clipsChildren(ancestor.node)) visible = clipPolygon(visible, entryPoints(ancestor));
           parent = ancestor.parent;
         }
         return (
@@ -395,9 +421,9 @@ export function positionModePatch(
 ): Partial<WidgetNode> {
   const entry = layoutEntries(root).find((item) => item.node.id === id);
   if (!entry?.parent) return {};
-  const padding = contentBox(entry.parent).padding;
-  const x = round2(entry.node.x - padding),
-    y = round2(entry.node.y - padding);
+  const content = contentBox(entry.parent);
+  const x = round2(entry.node.x - content.x),
+    y = round2(entry.node.y - content.y);
   return {
     positionMode: mode,
     x,

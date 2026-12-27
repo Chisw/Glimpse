@@ -1,8 +1,9 @@
-import { chromium } from "@playwright/test";
+import { unpackTemplate } from "../src/core/template/template-package.ts";
+import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 
-const browser = await chromium.connectOverCDP("http://127.0.0.1:9333");
+const browser = await chromium.connectOverCDP("http://127.0.0.1:9333", { noDefaults: true });
 const context = browser.contexts()[0];
 const page = await context.newPage();
 const errors = [];
@@ -12,7 +13,7 @@ async function exported() {
   const pending = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出模板", exact: true }).click();
   const file = await pending;
-  return JSON.parse(await readFile(await file.path(), "utf8"));
+  return JSON.parse(await unpackTemplate(await readFile(await file.path())));
 }
 async function position() {
   return {
@@ -62,7 +63,7 @@ try {
   await page.getByLabel("文本内容", { exact: true }).focus();
   await page.keyboard.press("ArrowRight");
   assert.deepEqual(await position(), initial);
-  await page.getByRole("tab", { name: "数据", exact: true }).click();
+  await page.getByRole("tab", { name: "字段", exact: true }).click();
   await page.getByRole("textbox", { name: "模拟查询数据 JSON" }).focus();
   await page.keyboard.press("Shift+ArrowLeft");
   assert.deepEqual(await position(), initial);
@@ -121,13 +122,18 @@ try {
   await page.getByLabel("Y", { exact: true }).fill("80");
   await page.getByLabel("宽度", { exact: true }).fill("150");
   await page.getByLabel("高度", { exact: true }).fill("80");
-  await page.getByLabel("背景颜色", { exact: true }).fill("#ffffff");
-  await page.getByLabel("背景颜色", { exact: true }).press("Tab");
-  await page.getByLabel("边框宽度", { exact: true }).fill("4");
-  await page.getByLabel("边框颜色", { exact: true }).fill("#7744aa");
-  await page.getByLabel("边框颜色", { exact: true }).press("Tab");
-  for (const style of ["dashed", "dotted", "none", "solid"]) {
-    await page.getByLabel("边框样式", { exact: true }).selectOption(style);
+  await page.getByLabel("背景色", { exact: true }).fill("#ffffff");
+  await page.getByLabel("背景色", { exact: true }).press("Tab");
+  const border = page.getByRole("region", { name: "边框", exact: true });
+  const borderSwitch = border.getByRole("switch", { name: "启用边框", exact: true });
+  await expect(borderSwitch).not.toBeChecked();
+  await borderSwitch.check();
+  await expect(border.getByLabel("宽度", { exact: true })).toHaveValue("1");
+  await border.getByLabel("宽度", { exact: true }).fill("4");
+  await border.getByLabel("颜色", { exact: true }).fill("#7744aa");
+  await border.getByLabel("颜色", { exact: true }).press("Tab");
+  for (const style of ["dashed", "dotted", "solid"]) {
+    await border.getByLabel("样式", { exact: true }).selectOption(style);
     assert.equal((await exported()).root.children[0].borderStyle, style);
   }
   await page.waitForTimeout(80);
@@ -138,17 +144,30 @@ try {
       Math.abs(borderPixel[2] - 170) < 8,
     `border pixel ${borderPixel}`,
   );
+  const borderWidth = border.getByLabel("宽度", { exact: true });
+  await borderWidth.fill("0");
+  await borderWidth.press("Enter");
+  const hiddenBorder = (await exported()).root.children[0];
+  assert.equal(hiddenBorder.borderWidth, 0);
+  assert.equal(hiddenBorder.borderStyle, "solid");
+  await expect.poll(() => pixel(82, 130)).toEqual([255, 255, 255, 255]);
+  await borderWidth.fill("4");
+  await borderWidth.press("Enter");
   const baseline = await pixel(236, 130);
-  await page.getByRole("checkbox", { name: "启用阴影", exact: true }).check();
+  await page.getByRole("switch", { name: "启用阴影", exact: true }).check();
   for (const [label, value] of [
-    ["阴影水平偏移", "8"],
-    ["阴影垂直偏移", "10"],
-    ["阴影模糊", "0"],
-    ["阴影扩散", "4"],
+    ["水平偏移", "8"],
+    ["垂直偏移", "10"],
+    ["模糊", "0"],
+    ["扩散", "4"],
   ])
     await page.getByLabel(label, { exact: true }).fill(value);
-  await page.getByRole("slider", { name: "阴影透明度", exact: true }).focus();
-  await page.getByRole("slider", { name: "阴影透明度", exact: true }).press("End");
+  const shadowOpacity = page
+    .locator(".property-section")
+    .filter({ has: page.getByRole("heading", { name: "阴影", exact: true }) })
+    .getByRole("slider", { name: "透明度", exact: true });
+  await shadowOpacity.focus();
+  await shadowOpacity.press("End");
   await page.waitForTimeout(100);
   const shadowPixel = await pixel(236, 130);
   assert.ok(
@@ -166,19 +185,19 @@ try {
   });
   assert.equal(styled.borderWidth, 4);
   assert.equal(styled.borderColor, "#7744aa");
-  passed.push("边框四种样式、真实 Canvas 边框像素、外阴影像素及完整配置导出通过");
+  passed.push("边框三种样式、宽度为 0 时隐藏、真实 Canvas 边框像素、外阴影像素及完整配置导出通过");
 
   await page.waitForTimeout(800);
   await page.goto("http://localhost:3000/designer");
   await page.locator("canvas").first().waitFor();
   await page.locator(".layer-row").filter({ hasText: "Text" }).click();
   assert.equal(
-    await page.getByRole("checkbox", { name: "启用阴影", exact: true }).isChecked(),
+    await page.getByRole("switch", { name: "启用阴影", exact: true }).isChecked(),
     true,
   );
-  assert.equal(await page.getByLabel("边框宽度", { exact: true }).inputValue(), "4");
+  assert.equal(await border.getByLabel("宽度", { exact: true }).inputValue(), "4");
   assert.equal(await page.getByRole("radio", { name: "底部对齐", exact: true }).isChecked(), true);
-  await page.getByRole("checkbox", { name: "启用阴影", exact: true }).uncheck();
+  await page.getByRole("switch", { name: "启用阴影", exact: true }).uncheck();
   assert.equal((await exported()).root.children[0].boxShadow, undefined);
   passed.push("样式与对齐草稿恢复、禁用阴影通过");
   assert.ok(

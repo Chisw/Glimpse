@@ -181,6 +181,7 @@ SQLite 输入也需要经过校验并生成受管理的数据库文件，不能�
 |---|---|
 | word | 单词 |
 | pronunciation | 音标 |
+| partOfSpeech | 词性 |
 | reading | 读音 |
 | definition | 释义 |
 | example | 例句 |
@@ -296,15 +297,16 @@ URL action 支持 `${quote.key}` 动态参数，使用当前查询结果解析�
 
 ## 4.3.1 编辑器布局
 
-采用三栏布局：
+采用三栏布局，左右面板撑满工作区高度
 
 左侧加宽，并提供窄列 Tab：
 - 设计：添加节点与图层，添加列表不提供根 Panel
-- 数据：模拟查询数据 JSON 独立面板，不提供折叠
+- 字段：独立 JSON 面板，为绑定字段提供模拟值，不提供折叠
 - 常量：尺寸、色值、文本，Node 属性使用 `$constName` 引用
 
 中间：
-- Widget 画板。
+- 顶部操作栏
+- Widget 画板
 - 拖动和缩放。
 - 多图层预览。
 - 实时数据预览。
@@ -337,7 +339,7 @@ URL action 支持 `${quote.key}` 动态参数，使用当前查询结果解析�
 
 模板采用可嵌套的节点树：`Panel → Frame → Text / Img / Svg / Control / Shape`，Frame 可以继续嵌套。Panel 是根容器，Control 包括 `button` 与 `progress`；进度通过 `shape: bar | circle` 区分进度条和进度环，条形方向使用 rotation 调整
 
-所有节点共享 padding、position、top、right、bottom、left、width、height、rotation、borderRadius、borderWidth、borderStyle、borderColor、boxShadow、backgroundColor、opacity、zIndex 及可选 action。Text 包含内容绑定、日期时间格式化和文字样式；Img 的 src 支持静态值或字段绑定。Text 属性名统一为 `textAlign`。
+所有节点共享 padding、paddingTop、paddingRight、paddingBottom、paddingLeft、position、top、right、bottom、left、width、height、rotation、borderRadius、borderWidth、borderStyle、borderColor、boxShadow、backgroundColor、opacity、zIndex 及可选 action。Text 包含内容绑定、日期时间格式化和文字样式；Img 的 src 支持静态值或字段绑定。Text 属性名统一为 `textAlign`。
 
 这是平台无关的样式协议，不是完整浏览器 CSS。节点属性与待定细节见 [节点树](widget-model.md#2-节点树)。Shape 已作为独立节点在 Web 设计器实现，支持 rectangle / ellipse / line；静态单色 SVG 图标已由 Svg 节点提供
 
@@ -361,7 +363,7 @@ URL action 支持 `${quote.key}` 动态参数，使用当前查询结果解析�
 - 自动换行。
 - 最大行数。
 - `maxWidth`、`maxHeight` 最大布局尺寸约束。
-- `overflow: truncate`：溢出时静态截断，Web 使用省略号
+- `overflow: truncate` 是默认选项，溢出时静态截断并使用省略号；`overflow: none` 保留完整文本，仍受父容器和画板裁剪
 - 透明度。
 
 ### Control
@@ -397,6 +399,7 @@ Web 设计器已支持矩形、椭圆与直线，继承公共样式、旋转、�
 - 包含文字、图片、控件、形状或嵌套框架
 - 固定尺寸、内边距及子节点布局参照区域
 - 支持整体移动、旋转、裁剪与滚动
+- Node 内边距支持统一值和上、右、下、左四个方向，方向留空时使用统一值
 - 子节点百分比尺寸基于扣除框架 padding 后的内容区域
 - 调整框架尺寸时，百分比尺寸重新计算，子节点固定像素尺寸不会自动等比缩放
 - 多选后可创建框架，保持节点的可见位置
@@ -454,7 +457,7 @@ Web 设计器已支持矩形、椭圆与直线，继承公共样式、旋转、�
 - 切换不同词条。
 - 切换 Widget 尺寸。
 
-设计器预览应尽可能接近原生 Widget 的实际效果，文本只提供静态截断，原生客户端仍需验证排版差异
+设计器预览应尽可能接近原生 Widget 的实际效果，文本支持静态截断或不处理，原生客户端仍需验证排版差异
 
 ---
 
@@ -614,7 +617,9 @@ SVG 作为图标资源单独处理，并限制可解析内容。
 
 ## 5.3 Web
 
-`website/` 是统一 Web 站点，包含功能介绍、客户端下载、模板列表和模板设计器。客户端下载通过链接跳转 GitHub Releases，网站不托管二进制安装包。设计器左侧以窄列 Tab 切换设计（添加节点、图层）、数据（不折叠的模拟查询数据）和常量，中间为画板，右侧为选中 Node 的详细配置。多个查询结果在同一对象内按查询名分组。
+`website/` 是统一 Web 站点，包含功能介绍、客户端下载、模板列表、样例数据下载和模板设计器。客户端下载通过链接跳转 GitHub Releases，网站不托管二进制安装包。设计器左侧以窄列 Tab 切换设计（添加节点、图层）、字段（不折叠的模拟值编辑区）和常量，中间为画板，右侧为选中 Node 的详细配置。多个查询结果在同一对象内按查询名分组。
+
+网站主导航在「模板灵感」后提供「样例数据」，列表展示数据名称、条目数、文件大小，点击字段数量展开或收起字段信息。点击「下载」可直接下载 SQLite `.db` 文件，供客户端导入
 
 Web 端作为主要模板设计入口，提供独立设计器。移动 App 前期导入并使用其导出的模板；设计器仅提供 Web 端，移动客户端负责模板导入、预览、配置与展示，不规划移动端设计器
 
@@ -676,7 +681,7 @@ Web 端作为主要模板设计入口，提供独立设计器。移动 App 前�
 7. 手动刷新。
 8. 基础定时刷新。
 9. 多 Widget 实例配置。
-10. 基本字体和背景颜色配置。
+10. 基本字体和背景色配置。
 
 ## P1：第二阶段
 
@@ -736,7 +741,7 @@ Web 端作为主要模板设计入口，提供独立设计器。移动 App 前�
 ## Web 容器与多选交互补充
 
 Frame 本身也是 Node，可以相对上层 Frame 或 Panel 使用 top/right/bottom/left 绝对定位，位置和宽高均支持像素与百分比，百分比始终相对直接父框架或画板扣除两侧 padding 后的内容区域
-容器宽高由自身定义，子内容不撑大容器，overflow 支持 auto / scroll / hidden
+容器宽高由自身定义，子内容不撑大容器，overflow 支持 auto / scroll / hidden / visible，visible 显示框架溢出的内容，不提供滚动，画板边界仍裁剪
 设计器支持框选与追加多选，Ctrl+F / Command+F 创建框架，顶部提供基于首选节点的四方向对齐，支持整体拖动、删除和单步撤销
 百分比定位的节点不支持方向键；像素定位继续支持 1px / Shift 5px，百分比宽高本身不禁用方向键
 详细规则与当前原生实现边界见 [容器布局与多选编辑](widget-model.md#9-容器布局与多选编辑)
@@ -750,8 +755,8 @@ Frame 本身也是 Node，可以相对上层 Frame 或 Panel 使用 top/right/bo
 
 Text 可在固定文本和动态文本间切换，动态文本支持单字段绑定、查询字段插值和模板常量引用；数据面板可配置字段兜底，各非根节点可配置显示条件
 
-模板 JSON 导出包含 `mockData` 与 `root.constants`，导入时一起恢复。导出按钮旁的「查看模板 JSON」提供只读预览与复制，并与导出共用校验和序列化。模拟数据 JSON 无效时显示错误并阻止导出
-图层树悬停在类型位置显示删除按钮，根画板不可删除；旋转手柄距离由 50 缩短为 25
+导出的 `.glimpse` 模板包包含 `template.json`，其中的 `fields` 与 `root.constants` 在导入时一起恢复。导出按钮旁的「查看模板 JSON」提供只读预览与复制，并与导出共用校验和序列化。模拟数据 JSON 无效时显示错误并阻止导出
+图层树悬停在行右侧显示删除按钮，根画板不可删除；旋转手柄距离由 50 缩短为 25
 导入模板按钮位于顶部导出按钮左侧，预览使用眼睛图标；Control 提供按钮预设和进度展示
 SVG 保存受限路径协议，客户端渲染适配尚未实现，协议与边界见 [Svg 图标节点](widget-model.md#svg-图标节点)
 
@@ -781,7 +786,7 @@ Shape.geometry 在创建时确定为 line / ellipse / rectangle；Control.type �
 
 ## 取消框架
 
-选中一个或多个 Frame 后，点击顶部“取消框架”按钮，或按 Ctrl+Shift+F / macOS Command+Shift+F；单个框架也可在右侧“框架与画板”模块点击“取消框架”
+选中一个或多个 Frame 后，点击顶部“取消框架”按钮，或按 Ctrl+Shift+F / macOS Command+Shift+F
 取消框架只移除 Frame，将直接子节点提升到上一层；嵌套子框架保留，选中祖先与后代时只处理最外层选中的框架
 按当前布局换算子节点的位置、尺寸、旋转、内边距偏移与滚动偏移，保留 ID、内容、绑定和各节点自身样式，并将框架透明度合入子节点
 百分比尺寸和锚点相对新父节点重新表达；尺寸常量若在新父节点下会改变显示尺寸，则替换成对应数值，常量定义保留
@@ -797,7 +802,7 @@ Shape.geometry 在创建时确定为 line / ellipse / rectangle；Control.type �
 
 节点位置基准可选坐标 coord 或定位 position，分别显示 X/Y 或十字排列的 T/R/B/L，切换保持当前位置，父级 padding 从百分比计算基准中扣除，移除 margin
 
-圆角支持左上、右上、左下、右下独立设置及中央统一设置，布局数字提交时四舍五入保留两位小数
+圆角在外观模块底部支持统一设置与四角独立设置。设计器数值配置按整数提交，数字输入与滑块步进为 1；行高、透明度以整数百分比编辑
 
 选中外框紧贴节点边缘，按钮文字默认水平垂直居中；位置基准显示中文，X/Y/W/H/T/R/B/L 使用输入框内置标签，宽高位于位置输入下方
 
@@ -815,7 +820,7 @@ Shape.geometry 在创建时确定为 line / ellipse / rectangle；Control.type �
 
 ### Android 模板接入
 
-Android 客户端支持导入 Web 设计器导出的 JSON、替换预览查询数据并为桌面实例保存静态快照。入口与当前边界见 [Android MVP](android-mvp.md#web-模板接入)
+Android 客户端支持导入 Web 设计器导出的 `.glimpse` 模板包、替换预览查询数据并为桌面实例保存静态快照。入口与当前边界见 [Android MVP](android-mvp.md#web-模板接入)
 
 ### Android 管理首页
 
@@ -827,3 +832,12 @@ Android 二级页面统一提供顶部返回入口。查看数据直接进入可
 ### Android MVP 当前交付
 
 桌面实例支持本地查询、HTTP JSON 查询、字段映射、抽取规则、系统周期调度和独立字体与背景样式。桌面卡片显示模板本身，模板节点的独立点击热区待接入。SQLite SQL 导入与重新导入流程见 [Android MVP](android-mvp.md#android-mvp-查询与刷新)
+
+
+## 框架循环渲染
+
+Frame 在「可见性」下方的「画板与框架」模块提供「启用循环渲染」开关，位于「溢出处理」下方。开启后配置数组字段、横向或纵向以及项目间距。首版支持对象数组和单层循环框架
+
+例如以 `quote.list` 循环渲染，内部 Text 绑定 `name`，框架横向间距设为 10 px，则每项读取自己的 `name`，相邻框架的外边缘相距 10 px
+
+坐标、四边定位和百分比尺寸以首项为基准。编辑时操作首项模板，预览与 Android 快照渲染按数据展开的实例

@@ -1,7 +1,7 @@
+import { clipsChildren } from "../../website/src/core/template/layout";
 import { resolveNodeColors } from "../../website/src/core/template/colors";
-import { applyVisibility } from "../../website/src/core/template/field-rules";
 import { imageFit } from "../../website/src/core/template/image-fit";
-import { resolveLayout } from "../../website/src/core/template/layout";
+import { resolveRenderTree, type RenderNode } from "../../website/src/core/template/repeat";
 import {
   nodeContent,
   parseMock,
@@ -21,6 +21,7 @@ import {
   borderWidth,
 } from "../../website/src/core/template/styles";
 import { svgDataUrl } from "../../website/src/core/template/svg";
+import { paddingValues } from "../../website/src/core/template/padding";
 import { layoutText } from "../../website/src/core/template/text-layout";
 import {
   paintText,
@@ -32,11 +33,21 @@ declare const Snapshot: {
   failed(token: number, message: string): void;
 };
 
-function loadImage(src: string): Promise<HTMLImageElement | undefined> {
+function loadImage(src: string, timeoutMs: number): Promise<HTMLImageElement | undefined> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(undefined);
+    const timer = window.setTimeout(() => {
+      img.removeAttribute("src");
+      finish();
+    }, timeoutMs);
+    function finish(image?: HTMLImageElement) {
+      window.clearTimeout(timer);
+      img.onload = null;
+      img.onerror = null;
+      resolve(image);
+    }
+    img.onload = () => finish(img);
+    img.onerror = () => finish();
     img.src = src;
   });
 }
@@ -127,9 +138,9 @@ async function loadFonts(root: ResolvedNode, fonts: LocalFont[]) {
 
 async function render(json: string, input: string, fonts: LocalFont[]) {
   const template = parseTemplate(JSON.parse(json));
-  const data = input.trim() ? parseMock(input) : (template.mockData ?? defaultData);
+  const data = input.trim() ? parseMock(input) : (template.fields ?? defaultData);
   const { fieldFallbacks: fallbacks } = template;
-  const root = resolveLayout(applyVisibility(template.root, data));
+  const root = resolveRenderTree(template.root, data);
   const canvas = document.createElement("canvas");
   const scale = 640 / Math.max(root.width, root.height);
   canvas.width = Math.max(1, Math.round(root.width * scale));
@@ -141,21 +152,33 @@ async function render(json: string, input: string, fonts: LocalFont[]) {
     warnings.add("部分本地字体无法加载，已使用备用字体");
   const images = new Map<string, Promise<HTMLImageElement | undefined>>();
 
-  async function drawImage(ctx: CanvasRenderingContext2D, node: ResolvedNode) {
-    const src =
-      node.kind === "Svg" && node.svg
-        ? svgDataUrl(node.svg, node.color)
-        : node.binding
-          ? String(resolvePath(data, node.binding, fallbacks) ?? "")
-          : (node.src ?? "");
-    const supported =
-      node.kind === "Svg" ||
-      src === "/logo.png" ||
-      /^data:image\/(png|jpeg|webp);base64,/i.test(src);
-    if (src && supported && !images.has(src)) images.set(src, loadImage(src));
-    const image = src && supported ? await images.get(src) : undefined;
+  const imageDeadline = performance.now() + 12000;
+
+  function imageSource(node: RenderNode): string | undefined {
+    if (node.kind === "Svg" && node.svg) return svgDataUrl(node.svg, node.color);
+    if (node.kind !== "Img") return;
+    const src = node.binding
+      ? String(resolvePath(node.bindingData, node.binding, fallbacks) ?? "")
+      : (node.src ?? "");
+    if (/^https?:\/\//i.test(src)) return `/remote-image?src=${encodeURIComponent(src)}`;
+    if (src === "/logo.png" || /^data:image\/(png|jpeg|webp);base64,/i.test(src)) return src;
+  }
+
+  function preloadImages(node: RenderNode) {
+    if (node.hidden) return;
+    const src = imageSource(node);
+    if (src && !images.has(src)) {
+      images.set(src, loadImage(src, Math.max(0, imageDeadline - performance.now())));
+    }
+    for (const child of node.children ?? []) preloadImages(child);
+  }
+  preloadImages(root);
+
+  async function drawImage(ctx: CanvasRenderingContext2D, node: RenderNode) {
+    const src = imageSource(node);
+    const image = src ? await images.get(src) : undefined;
     if (!image?.naturalWidth || !image.naturalHeight) {
-      warnings.add("部分图片无法显示，请在设计器中嵌入 PNG、JPEG 或 WebP");
+      warnings.add("部分图片无法显示，请检查图片地址、网络和图片格式（PNG、JPEG 或 WebP）");
       return;
     }
     ctx.save();
@@ -172,8 +195,9 @@ async function render(json: string, input: string, fonts: LocalFont[]) {
     ctx.restore();
   }
 
-  async function draw(ctx: CanvasRenderingContext2D, raw: ResolvedNode) {
+  async function draw(ctx: CanvasRenderingContext2D, raw: RenderNode) {
     if (raw.hidden) return;
+    const data = raw.bindingData;
     const node = resolveNodeColors(raw, data, fallbacks);
     const { width, height } = node;
     const line = node.kind === "Shape" && node.geometry === "line";
@@ -232,7 +256,8 @@ async function render(json: string, input: string, fonts: LocalFont[]) {
     if (node.kind === "Img" || node.kind === "Svg") await drawImage(ctx, node);
     if (hasTextContent(node)) {
       ctx.save();
-      ctx.translate(node.padding ?? 0, node.padding ?? 0);
+      const { left, top } = paddingValues(node);
+      ctx.translate(left, top);
       const content = nodeContent(
         node,
         data,
@@ -279,8 +304,10 @@ async function render(json: string, input: string, fonts: LocalFont[]) {
     }
     if (node.children?.length) {
       ctx.save();
-      shapePath(ctx, node, 0, 0, width, height);
-      ctx.clip();
+      if (clipsChildren(node)) {
+        shapePath(ctx, node, 0, 0, width, height);
+        ctx.clip();
+      }
       for (const child of node.children
         .slice()
         .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)))

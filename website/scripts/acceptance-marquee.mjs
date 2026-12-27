@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -80,7 +81,7 @@ async function load() {
 async function exportTemplate() {
   const pending = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出模板", exact: true }).click();
-  return JSON.parse(await readFile(await (await pending).path(), "utf8"));
+  return JSON.parse(await unpackTemplate(await readFile(await (await pending).path())));
 }
 try {
   await page.setViewportSize({ width: 1600, height: 1100 });

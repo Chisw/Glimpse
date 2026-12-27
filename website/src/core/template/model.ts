@@ -16,6 +16,9 @@ import {
 } from "./constants";
 import { isColorValue } from "./colors";
 import { normalizeFontFamily } from "./fonts";
+import { defaultNodeName, hasTextContent } from "./node-types";
+import { defaultBorderWidth } from "./styles";
+import type { FrameRepeat } from "./repeat";
 export const kinds = ["Text", "Img", "Svg", "Frame", "Control", "Shape"] as const;
 export type Kind = "Panel" | (typeof kinds)[number];
 export type Data = Record<string, unknown>;
@@ -62,10 +65,14 @@ export type WidgetNode = {
   backgroundColor?: string;
   borderRadius?: BorderRadius;
   borderWidth?: number;
-  borderStyle?: "none" | "solid" | "dashed" | "dotted";
+  borderStyle?: "solid" | "dashed" | "dotted";
   borderColor?: string;
   boxShadow?: BoxShadow;
   padding?: number;
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
   zIndex?: number;
   locked?: boolean;
   hidden?: boolean;
@@ -85,6 +92,7 @@ export type WidgetNode = {
   textIndent?: number;
   textDecoration?: "none" | "underline" | "line-through" | "underline line-through";
   whiteSpace?: "normal" | "nowrap" | "pre" | "pre-wrap" | "pre-line";
+  textWrap?: boolean;
   wordBreak?: "normal" | "break-all" | "keep-all";
   fontFamily?: string[];
   fontStyle?: string;
@@ -93,7 +101,7 @@ export type WidgetNode = {
   verticalAlign?: "top" | "middle" | "bottom";
   maxWidth?: number;
   maxHeight?: number;
-  overflow?: "auto" | "scroll" | "hidden" | "truncate";
+  overflow?: "auto" | "scroll" | "hidden" | "visible" | "truncate" | "none";
   src?: string;
   svg?: SvgData;
   objectFit?: "cover" | "contain" | "fill" | "none" | "scale-down";
@@ -104,6 +112,7 @@ export type WidgetNode = {
   max?: number;
   type?: "button" | "progress";
   action?: Action;
+  repeat?: FrameRepeat;
   children?: WidgetNode[];
 };
 export type ResolvedNode = Omit<WidgetNode, "width" | "height" | "children"> & {
@@ -113,7 +122,7 @@ export type ResolvedNode = Omit<WidgetNode, "width" | "height" | "children"> & {
 };
 export type Template = {
   schemaVersion: 1;
-  mockData?: Data;
+  fields?: Data;
   fieldFallbacks?: FieldFallbacks;
   id: string;
   name: string;
@@ -209,7 +218,7 @@ export function createNode(
   const node: WidgetNode = {
     id: `${kind.toLowerCase()}-${crypto.randomUUID()}`,
     kind,
-    name: kind,
+    name: defaultNodeName({ kind, ...variant }),
     x,
     y,
     width: 150,
@@ -237,7 +246,6 @@ export function createNode(
     });
   if (kind === "Frame")
     Object.assign(node, {
-      name: "框架",
       width: 180,
       height: 110,
       backgroundColor: "#e9e5f0",
@@ -264,7 +272,8 @@ export function createNode(
       geometry: variant.geometry ?? "rectangle",
       backgroundColor: "#c5b3df",
       borderColor: "#7863b2",
-      borderWidth: 2,
+      // A line is drawn entirely with its stroke.
+      ...(variant.geometry === "line" ? { borderWidth: defaultBorderWidth } : {}),
     });
   if (kind === "Control" && variant.type === "progress")
     Object.assign(node, {
@@ -291,8 +300,8 @@ export function parseTemplate(input: unknown): Template {
   )
     throw new Error("需要 schemaVersion: 1、id 和 name");
   validateConstants(template.root?.constants);
-  if (template.mockData !== undefined)
-    template.mockData = parseMock(JSON.stringify(template.mockData));
+  if (template.fields !== undefined)
+    template.fields = parseMock(JSON.stringify(template.fields));
   const fallbacks = template.fieldFallbacks;
   if (
     fallbacks !== undefined &&
@@ -306,7 +315,7 @@ export function parseTemplate(input: unknown): Template {
     throw new Error("查询字段兜底值必须是字符串、数值或布尔值");
   const ids = new Set<string>();
   let count = 0;
-  function visit(raw: WidgetNode, depth: number) {
+  function visit(raw: WidgetNode, depth: number, inLoop = false) {
     const node = raw && resolveNodeConstants(raw, template.root.constants);
     if (!node || typeof node !== "object" || depth > 12 || ++count > 200)
       throw new Error("节点层级或数量超出限制");
@@ -314,6 +323,19 @@ export function parseTemplate(input: unknown): Template {
     if (depth > 0 && node.kind === "Panel") throw new Error("Panel 只能作为顶层根容器");
     if (typeof node.id !== "string" || ids.has(node.id)) throw new Error("节点 ID 必须唯一");
     ids.add(node.id);
+    if (node.repeat !== undefined) {
+      if (node.kind !== "Frame" || inLoop) throw new Error("循环渲染仅支持单层框架");
+      const repeat = node.repeat;
+      if (
+        !repeat ||
+        typeof repeat !== "object" ||
+        (repeat.source !== "" && !validFieldPath(repeat.source)) ||
+        !["horizontal", "vertical"].includes(repeat.direction) ||
+        !Number.isInteger(repeat.gap) ||
+        repeat.gap < 0 ||
+        repeat.gap > 4000
+      ) throw new Error("循环渲染配置无效");
+    }
     if (!["Panel", ...kinds].includes(node.kind)) throw new Error("不支持的节点类型");
     for (const key of ["x", "y"] as const) {
       node[key] ??= 0;
@@ -347,7 +369,6 @@ export function parseTemplate(input: unknown): Template {
       "maxHeight",
       "value",
       "max",
-      "padding",
       "zIndex",
     ] as const) {
       if (node[key] !== undefined && !Number.isFinite(node[key])) throw new Error(`无效的 ${key}`);
@@ -442,8 +463,11 @@ export function parseTemplate(input: unknown): Template {
     }
     if (node.kind === "Svg") validateSvg(node.svg);
     else if (node.svg !== undefined) throw new Error("svg 仅用于 Svg 节点");
-    if (node.padding !== undefined && (node.padding < 0 || node.padding > 100))
-      throw new Error("内边距需在 0–100 之间");
+    for (const key of ["padding", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"] as const) {
+      const value = node[key];
+      if (value !== undefined && (!Number.isFinite(value) || value < 0 || value > 100))
+        throw new Error(`内边距 ${key} 需在 0–100 之间`);
+    }
     if (node.geometry !== undefined && node.kind !== "Shape")
       throw new Error("geometry 仅用于 Shape 节点");
     if (node.fontFamily !== undefined) {
@@ -495,11 +519,11 @@ export function parseTemplate(input: unknown): Template {
       textDecoration: ["none", "underline", "line-through", "underline line-through"],
       whiteSpace: ["normal", "nowrap", "pre", "pre-wrap", "pre-line"],
       wordBreak: ["normal", "break-all", "keep-all"],
-      borderStyle: ["none", "solid", "dashed", "dotted"],
+      borderStyle: ["solid", "dashed", "dotted"],
       objectFit: ["cover", "contain", "fill", "none", "scale-down"],
       geometry: ["rectangle", "ellipse", "line"],
       shape: ["bar", "circle"],
-      overflow: ["auto", "scroll", "hidden", "truncate"],
+      overflow: ["auto", "scroll", "hidden", "visible", "truncate", "none"],
       textAlign: ["left", "center", "right"],
       verticalAlign: ["top", "middle", "bottom"],
       positionMode: ["coord", "position"],
@@ -516,15 +540,23 @@ export function parseTemplate(input: unknown): Template {
     if (node.kind === "Control" && node.type === "progress" && node.shape === undefined)
       raw.shape = "bar";
     if (
-      (node.kind === "Text" || (node.kind === "Control" && node.type !== "progress")) &&
-      node.overflow !== undefined &&
-      node.overflow !== "truncate"
+      node.textWrap !== undefined &&
+      (!hasTextContent(node) || typeof node.textWrap !== "boolean")
     )
-      throw new Error("文本仅支持 truncate 静态截断");
+      throw new Error("自动换行仅支持文本节点和按钮的布尔配置");
+    if (
+      hasTextContent(node) &&
+      node.overflow !== undefined &&
+      node.overflow !== "truncate" &&
+      node.overflow !== "none"
+    )
+      throw new Error("文本溢出仅支持截断或不处理");
+    if (!hasTextContent(node) && node.overflow === "none")
+      throw new Error("不处理文本溢出仅适用于文本节点和按钮");
     if (["Panel", "Frame"].includes(node.kind) && node.overflow === "truncate")
-      throw new Error("容器 overflow 需为 auto / scroll / hidden");
-    if (!["Panel", "Frame"].includes(node.kind) && ["auto", "hidden"].includes(node.overflow ?? ""))
-      throw new Error("auto / hidden 仅用于容器");
+      throw new Error("容器 overflow 需为 auto / scroll / hidden / visible");
+    if (!["Panel", "Frame"].includes(node.kind) && ["auto", "hidden", "visible"].includes(node.overflow ?? ""))
+      throw new Error("auto / hidden / visible 仅用于容器");
     if (node.action !== undefined) {
       const action = node.action;
       if (!action || !["query", "refresh", "url", "request"].includes(action.type))
@@ -543,7 +575,7 @@ export function parseTemplate(input: unknown): Template {
       (!Array.isArray(node.children) || !["Panel", "Frame"].includes(node.kind))
     )
       throw new Error("只有容器节点可以包含 children");
-    for (const child of raw.children ?? []) visit(child, depth + 1);
+    for (const child of raw.children ?? []) visit(child, depth + 1, inLoop || !!node.repeat);
   }
   visit(template.root, 0);
   if (typeof template.root.width !== "number" || typeof template.root.height !== "number")

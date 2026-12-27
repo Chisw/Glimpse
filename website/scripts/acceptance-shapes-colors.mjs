@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -33,7 +34,7 @@ async function pixel(x, y) {
 async function exported() {
   const waiting = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出模板", exact: true }).click();
-  return JSON.parse(await readFile(await (await waiting).path(), "utf8"));
+  return JSON.parse(await unpackTemplate(await readFile(await (await waiting).path())));
 }
 async function loadGeometry(geometry) {
   const template = await exported();
@@ -55,44 +56,50 @@ try {
   await fill("Y", "40");
   await fill("宽度", "120");
   await fill("高度", "100");
-  await fill("背景颜色", "#ff0000");
+  await fill("背景色", "#ff0000");
   await expect.poll(() => pixel(100, 90)).toEqual([255, 0, 0]);
   const background = await pixel(44, 44);
   assert.deepEqual(background, [255, 0, 0]);
   await loadGeometry("ellipse");
   await expect.poll(() => pixel(44, 44)).not.toEqual([255, 0, 0]);
   await expect.poll(() => pixel(100, 90)).toEqual([255, 0, 0]);
-  await input("背景颜色模式").selectOption("binding");
-  await fill("背景颜色", "${theme.fill}");
-  await page.getByRole("tab", { name: "数据", exact: true }).click();
+  await input("背景色模式").selectOption("binding");
+  await fill("背景色", "${theme.fill}");
+  await page.getByRole("tab", { name: "字段", exact: true }).click();
   const mock = input("模拟查询数据 JSON");
   await mock.fill(
     JSON.stringify({ theme: { fill: "#00ff00", stroke: "#0000ff", shadow: "#111111" } }),
   );
   await expect.poll(() => pixel(100, 90)).toEqual([0, 255, 0]);
-  await expect(input("背景颜色当前预览")).toHaveText("#00ff00");
-  await expect(input("背景颜色色板")).toBeDisabled();
+  await expect(input("背景色当前预览")).toHaveText("#00ff00");
+  await expect(input("背景色色板")).toBeDisabled();
   await mock.fill(
     JSON.stringify({ theme: { fill: "#0000ff", stroke: "#ff0000", shadow: "#222222" } }),
   );
   await expect.poll(() => pixel(100, 90)).toEqual([0, 0, 255]);
   await mock.fill(JSON.stringify({ theme: { fill: "invalid" } }));
-  await expect(input("背景颜色当前预览")).toContainText("缺失或不是");
+  await expect(input("背景色当前预览")).toContainText("缺失或不是");
   await expect.poll(() => pixel(100, 90)).toEqual([255, 255, 255]);
   await mock.fill(
     JSON.stringify({ theme: { fill: "#00ff00", stroke: "#0000ff", shadow: "#111111" } }),
   );
   await page.getByRole("tab", { name: "设计", exact: true }).click();
-  await input("边框颜色模式").selectOption("binding");
-  await fill("边框颜色", "${theme.stroke}");
-  await fill("边框宽度", "8");
+  const border = page.getByRole("region", { name: "边框", exact: true });
+  await border.getByRole("switch", { name: "启用边框", exact: true }).check();
+  await border.getByLabel("颜色模式", { exact: true }).selectOption("binding");
+  const borderColor = border.getByLabel("颜色", { exact: true });
+  await borderColor.fill("${theme.stroke}");
+  await borderColor.press("Enter");
+  const borderWidth = border.getByLabel("宽度", { exact: true });
+  await borderWidth.fill("8");
+  await borderWidth.press("Enter");
   await loadGeometry("line");
   await expect.poll(() => pixel(100, 90)).toEqual([0, 0, 255]);
   await expect.poll(() => pixel(100, 60)).not.toEqual([0, 255, 0]);
   await input("启用阴影").check();
-  await input("阴影颜色模式").selectOption("binding");
-  await fill("阴影颜色", "${theme.shadow}");
-  await expect(input("阴影颜色当前预览")).toHaveText("#111111");
+  await input("颜色模式").selectOption("binding");
+  await fill("颜色", "${theme.shadow}");
+  await expect(input("颜色当前预览")).toHaveText("#111111");
   await loadGeometry("ellipse");
   await fill("旋转角度（°）", "30");
   const template = await exported();
@@ -118,7 +125,7 @@ try {
     "ellipse",
   );
   await expect(input("形状类型")).toHaveCount(0);
-  await expect(input("背景颜色")).toHaveValue("${theme.fill}");
+  await expect(input("背景色")).toHaveValue("${theme.fill}");
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -132,7 +139,7 @@ try {
   await page.reload();
   await page.locator("canvas").first().waitFor();
   await page.locator(".layer-row").filter({ hasText: "Shape" }).click();
-  await expect(input("背景颜色")).toHaveValue("${theme.fill}");
+  await expect(input("背景色")).toHaveValue("${theme.fill}");
   await page.screenshot({ path: "test-results/shapes-colors.png" });
   assert.deepEqual(errors, []);
   await writeFile(

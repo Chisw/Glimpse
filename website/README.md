@@ -36,7 +36,7 @@ pnpm build
 - 中间：选择、移动、缩放、画板缩放，图层与撤销/重做。
 - 右侧：节点位置、尺寸、字体、颜色、数据绑定、进度控件形态、Control、action。
 - 浏览器本地自动保存单份草稿；从 `/designer` 恢复，从带 `?template=` 的链接开始新示例。新示例编辑后会替换这份草稿。
-- 导入/导出本版模板 JSON；导出包含模拟查询数据与变量。图片支持 URL 或小型本地图片（Data URL）。
+- 导出 ZIP 压缩的 `.glimpse` 模板包，包含模拟查询数据与常量；支持导入 `.glimpse` 和普通模板 JSON。图片支持 URL 或小型本地图片（Data URL）
 
 ## 当前边界
 
@@ -73,7 +73,7 @@ URL action 可填写 `https://example.com/?q=${quote.key}`，输入框下方根�
 ## 样式与键盘编辑
 
 选中节点后用方向键微调 1px，Shift + 方向键为 5px；输入框、文本编辑、滑块、单选组和字体排序区域内不触发节点微调，预览模式及根画板也不移动
-节点支持 borderWidth、borderStyle（none / solid / dashed / dotted）、borderColor 及单层外阴影 boxShadow（偏移、模糊、扩散、颜色、透明度）
+节点支持 borderWidth、borderStyle（solid / dashed / dotted，宽度为 0 时隐藏边框）、borderColor 及单层外阴影 boxShadow（偏移、模糊、扩散、颜色、透明度）
 透明度使用 Slider，水平/垂直对齐使用图标 Radio Button Group，均支持实时预览与保存
 
 运行 `node scripts/acceptance-style-controls.mjs` 可验收方向键、表单隔离、滑块手势撤销、图标对齐、边框/阴影的真实画板像素及草稿恢复

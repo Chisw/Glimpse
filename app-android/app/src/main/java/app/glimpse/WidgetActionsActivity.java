@@ -65,7 +65,7 @@ public final class WidgetActionsActivity extends GlimpseActivity {
             JSONObject template = new JSONObject(state.getString("template"));
             JSONObject root = template.getJSONObject("root");
             String input = state.optString("data");
-            data = input.trim().isEmpty() ? WidgetQueries.object(template, "mockData") : new JSONObject(input);
+            data = input.trim().isEmpty() ? WidgetQueries.object(template, "fields") : new JSONObject(input);
             constants = WidgetQueries.object(root, "constants");
             show(body, root);
         } catch (Exception invalid) {

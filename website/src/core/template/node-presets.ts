@@ -80,5 +80,5 @@ export function findPreset(id: string): Preset | undefined {
 export function createPresetNode(id: NodePresetId, x = 20, y = 20): WidgetNode {
   const preset = findPreset(id);
   if (!preset) throw new Error("不支持的节点预设");
-  return { ...createNode(preset.kind, x, y, preset.variant), name: preset.label };
+  return createNode(preset.kind, x, y, preset.variant);
 }

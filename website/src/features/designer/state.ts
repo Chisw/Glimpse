@@ -114,8 +114,8 @@ export const useDesigner = create<State>((set, get) => ({
       future: [],
       editStart: null,
       lastPasteIds: [],
-      mockText: mockText ?? JSON.stringify(template.mockData ?? defaultData, null, 2),
-      data: data ?? structuredClone(template.mockData ?? defaultData),
+      mockText: mockText ?? JSON.stringify(template.fields ?? defaultData, null, 2),
+      data: data ?? structuredClone(template.fields ?? defaultData),
       mockError: "",
     }),
   commit: (template) =>

@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -14,7 +15,7 @@ async function exportedTemplate() {
   const pending = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出模板", exact: true }).click();
   const download = await pending;
-  return JSON.parse(await readFile(await download.path(), "utf8"));
+  return JSON.parse(await unpackTemplate(await readFile(await download.path())));
 }
 try {
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -22,7 +23,7 @@ try {
   await page.locator("canvas").first().waitFor();
   assert.equal(await page.locator(".designer-label").innerText(), "DESIGNER");
   assert.equal(await page.getByText("STUDIO", { exact: true }).count(), 0);
-  await page.locator(".layer-row").filter({ hasText: "Serendipity" }).click();
+  await page.locator('[data-node-id="word"] .layer-select').click();
   const input = page.getByRole("combobox", { name: "添加推荐字体" });
   await input.click();
   const list = page.getByRole("listbox", { name: "默认字体选项" });
@@ -114,7 +115,7 @@ try {
   await page.waitForTimeout(800);
   await page.goto("http://localhost:3000/designer");
   await page.locator("canvas").first().waitFor();
-  await page.locator(".layer-row").filter({ hasText: "Serendipity" }).click();
+  await page.locator('[data-node-id="word"] .layer-select').click();
   assert.equal(
     await page.getByRole("button", { name: "移除字体 Noto Serif SC", exact: true }).count(),
     1,
@@ -146,7 +147,7 @@ try {
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(legacy)),
   });
-  await page.locator(".layer-row").filter({ hasText: "Serendipity" }).click();
+  await page.locator('[data-node-id="word"] .layer-select').click();
   assert.deepEqual(find((await exportedTemplate()).root, "word").fontFamily, ["Georgia"]);
   passed.push("旧版单字体模板迁移通过");
 
@@ -167,7 +168,7 @@ try {
   assert.deepEqual(find((await exportedTemplate()).root, "word").fontFamily, ["monospace"]);
   passed.push("更名前的本地草稿兼容通过");
 
-  await page.locator(".layer-row").filter({ hasText: "Serendipity" }).click();
+  await page.locator('[data-node-id="word"] .layer-select').click();
   await page.getByRole("combobox", { name: "添加推荐字体" }).click();
   await page.screenshot({ path: "test-results/font-family-select.png", fullPage: true });
   assert.deepEqual(errors, []);

@@ -16,17 +16,14 @@ import android.widget.TextView;
 
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 
 public final class TemplateActivity extends GlimpseActivity {
     static final String EXTRA_PICK_ON_START = "app.glimpse.pickTemplate";
     private static final int PICK_TEMPLATE = 10;
     private static final int PICK_LIBRARY_TEMPLATE = 12;
     private static final int EDIT_QUERIES = 13;
-    private static final int MAX_FILE_BYTES = 6 * 1024 * 1024;
     private int widgetId;
     private String savedWidgetId;
     private String templateId;
@@ -74,7 +71,7 @@ public final class TemplateActivity extends GlimpseActivity {
             fontField = styleField(previewCard, "小组件字体（可选）");
             backgroundField = styleField(previewCard, "小组件背景色（如 #29263d）");
         }
-        status = label(previewCard, savedWidgetId != null ? "请先选择模板" : "选择 Web 设计器导出的模板文件", 14, MUTED, 5);
+        status = label(previewCard, savedWidgetId != null ? "请先选择模板" : "选择 Web 设计器导出的 .glimpse 模板", 14, MUTED, 5);
         status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         preview = new ImageView(this);
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -83,7 +80,7 @@ public final class TemplateActivity extends GlimpseActivity {
         previewParams.topMargin = dp(12);
         previewCard.addView(preview, previewParams);
         if (isWidget()) action(previewCard, "选择模板", false, this::pickLibraryTemplate);
-        if (savedWidgetId == null) action(previewCard, "选择设计器导出的 JSON", false, this::pickTemplate);
+        if (savedWidgetId == null) action(previewCard, "选择设计器导出的模板", false, this::pickTemplate);
 
         LinearLayout dataCard = surface(content, Color.WHITE, 20, BORDER);
         dataCard.setPadding(dp(16), dp(14), dp(16), dp(14));
@@ -178,7 +175,7 @@ public final class TemplateActivity extends GlimpseActivity {
         java.util.Set<String> paths = new java.util.TreeSet<>();
         try {
             JSONObject template = new JSONObject(json);
-            collectSampleFields(WidgetQueries.object(template, "mockData"), "", paths, 0);
+            collectSampleFields(WidgetQueries.object(template, "fields"), "", paths, 0);
             java.util.Iterator<String> fallbacks = WidgetQueries.object(template, "fieldFallbacks").keys();
             while (fallbacks.hasNext()) addTemplateField(paths, fallbacks.next());
             collectReferences(template.opt("root"), paths, 0);
@@ -332,16 +329,7 @@ public final class TemplateActivity extends GlimpseActivity {
         new Thread(() -> {
             try (InputStream stream = getContentResolver().openInputStream(intent.getData())) {
                 if (stream == null) throw new IOException("无法读取文件");
-                ByteArrayOutputStream output = new ByteArrayOutputStream();
-                byte[] buffer = new byte[8192];
-                int length;
-                while ((length = stream.read(buffer)) != -1) {
-                    if (output.size() + length > MAX_FILE_BYTES) throw new IOException("模板文件不得超过 6 MiB");
-                    output.write(buffer, 0, length);
-                }
-                String imported = new String(output.toByteArray(), StandardCharsets.UTF_8);
-                if (imported.startsWith("\uFEFF")) imported = imported.substring(1);
-                final String template = imported;
+                String template = TemplatePackage.read(stream);
                 runOnUiThread(() -> {
                     if (isDestroyed() || importGeneration != generation) return;
                     templateId = null;

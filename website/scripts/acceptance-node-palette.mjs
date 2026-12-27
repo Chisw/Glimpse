@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -49,8 +50,8 @@ async function exported() {
     window.capturePaletteExport = true;
     const make = URL.createObjectURL;
     URL.createObjectURL = function (blob) {
-      if (blob.type === "application/json")
-        blob.text().then((text) => (window.paletteExport = text));
+      if (blob.type === "application/zip")
+        blob.arrayBuffer().then((bytes) => (window.paletteExport = Array.from(new Uint8Array(bytes))));
       return make.call(this, blob);
     };
     const click = HTMLAnchorElement.prototype.click;
@@ -61,7 +62,7 @@ async function exported() {
   });
   await page.getByRole("button", { name: "导出模板", exact: true }).click();
   await page.waitForFunction(() => window.paletteExport !== null);
-  return JSON.parse(await page.evaluate(() => window.paletteExport));
+  return JSON.parse(await unpackTemplate(Uint8Array.from(await page.evaluate(() => window.paletteExport))));
 }
 async function load(template) {
   await input("导入模板文件").setInputFiles({
@@ -167,7 +168,7 @@ try {
     schemaVersion: 1,
     id: "palette-progress",
     name: "分类节点与进度控件验收",
-    mockData: { focus: { progress: 25 } },
+    fields: { focus: { progress: 25 } },
     root: {
       id: "panel",
       kind: "Panel",
@@ -243,7 +244,7 @@ try {
   await page.goto("http://localhost:3000/designer");
   await page.locator("canvas").first().waitFor();
   assert.deepEqual((await exported()).root, saved.root);
-  assert.deepEqual((await exported()).mockData, { focus: { progress: 75 } });
+  assert.deepEqual((await exported()).fields, { focus: { progress: 75 } });
   passed.push("进度条与进度环真实像素、数值绑定、旋转方向、模板导出重导入及草稿恢复");
   await load({ ...fixture, name: "添加节点分类验收" });
   await selectLayer("进度环");

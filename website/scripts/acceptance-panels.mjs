@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
@@ -25,7 +26,7 @@ page.on("pageerror", (error) => errors.push(error.message));
 const exportTemplate = async () => {
   const waiting = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出模板", exact: true }).click();
-  return JSON.parse(await readFile(await (await waiting).path(), "utf8"));
+  return JSON.parse(await unpackTemplate(await readFile(await (await waiting).path())));
 };
 const tab = (name) => page.getByRole("tab", { name, exact: true });
 const commit = async (name, value) => {
@@ -34,10 +35,11 @@ const commit = async (name, value) => {
   await input.press("Tab");
 };
 const addConstant = async (name, type, value) => {
+  await page.getByRole("button", { name: "添加常量", exact: true }).click();
   await page.getByLabel("常量名称", { exact: true }).fill(name);
   await page.getByLabel("常量类型", { exact: true }).selectOption(type);
   await page.getByLabel("常量值", { exact: true }).fill(value);
-  await page.getByRole("button", { name: "添加常量", exact: true }).click();
+  await page.getByRole("button", { name: "保存常量", exact: true }).click();
 };
 try {
   await page.goto("http://localhost:3000/designer?template=daily-word");
@@ -46,14 +48,14 @@ try {
   assert.equal(await page.getByText("BUILD YOUR GLIMPSE").count(), 0);
   assert.equal(await page.locator(".toolbar-breadcrumb").count(), 0);
   assert.ok((await page.locator(".designer-left").boundingBox()).width >= 360);
-  await tab("数据").click();
+  await tab("字段").click();
   assert.equal(await page.getByRole("button", { name: /收起模拟数据|展开模拟数据/ }).count(), 0);
   const mock = page.getByLabel("模拟查询数据 JSON");
   const original = await mock.inputValue();
   await mock.fill("{");
   await page.locator(".mock-error").waitFor();
   await mock.fill(original);
-  await page.getByText("已应用到画板", { exact: true }).waitFor();
+  await page.locator(".mock-error").waitFor({ state: "hidden" });
   await tab("常量").click();
   await addConstant("cardWidth", "size", "140");
   await addConstant("primary", "color", "#cc3355");

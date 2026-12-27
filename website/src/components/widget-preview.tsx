@@ -1,20 +1,27 @@
 import { borderRadiusCss, rootRadiusCss } from "@/core/template/border-radius";
-import { hasTextContent, isProgressNode } from "@/core/template/node-types";
+import {
+  hasTextContent,
+  isProgressNode,
+  truncatesText,
+  wrapsText,
+} from "@/core/template/node-types";
 import { svgDataUrl } from "@/core/template/svg";
-import { applyVisibility, type FieldFallbacks } from "@/core/template/field-rules";
+import type { FieldFallbacks } from "@/core/template/field-rules";
 import type { Constants } from "@/core/template/constants";
 import { resolveNodeColors } from "@/core/template/colors";
 import { fontFamilyToCss } from "@/core/template/fonts";
 import { borderWidth, boxShadowCss } from "@/core/template/styles";
-import { resolveLayout } from "@/core/template/layout";
-import type { Template, ResolvedNode as WidgetNode, Data } from "@/core/template/model";
+import { canScrollContainer, clipsChildren, isContainer } from "@/core/template/layout";
+import { paddingValues } from "@/core/template/padding";
+import { resolveRenderTree, type RenderNode as WidgetNode } from "@/core/template/repeat";
+import type { Template, Data } from "@/core/template/model";
 import { nodeContent, resolvePath } from "@/core/template/model";
+import { normalizeWhitespace } from "@/core/template/text-layout";
 import { defaultData } from "@/core/template/samples";
-import type { CSSProperties } from "react";
+import { useId, type CSSProperties } from "react";
 
 function PreviewNode({
   node,
-  data,
   constants,
   fallbacks,
   parentWidth,
@@ -22,14 +29,15 @@ function PreviewNode({
   canvasWidth,
 }: {
   node: WidgetNode;
-  data: Data;
   constants?: Constants;
   fallbacks?: FieldFallbacks;
   parentWidth: number;
   parentHeight: number;
   canvasWidth: number;
 }) {
+  const shadowId = useId();
   if (node.hidden) return null;
+  const data = node.bindingData;
   node = resolveNodeColors(node, data, fallbacks);
   const line = node.kind === "Shape" && node.geometry === "line";
   const unit = (value: number) => `${(value / canvasWidth) * 100}cqw`;
@@ -68,6 +76,18 @@ function PreviewNode({
   };
   const width = borderWidth(node);
   const textNode = hasTextContent(node);
+  const truncate = truncatesText(node);
+  const textOverflow = truncate ? "hidden" : "visible";
+  const preserveSpaces =
+    node.whiteSpace === undefined || node.whiteSpace === "pre" || node.whiteSpace === "pre-wrap";
+  const whiteSpace = preserveSpaces
+    ? wrapsText(node)
+      ? "pre-wrap"
+      : "pre"
+    : wrapsText(node)
+      ? "normal"
+      : "nowrap";
+  const { top, right, bottom, left } = paddingValues(node);
   const alignment = node.verticalAlign ?? (node.kind === "Control" ? "middle" : "top");
   const value = node.binding
     ? Number(resolvePath(data, node.binding, fallbacks))
@@ -85,7 +105,7 @@ function PreviewNode({
           {node.boxShadow && (
             <defs>
               <filter
-                id={`shadow-${node.id}`}
+                id={shadowId}
                 x="-500%"
                 y="-500%"
                 width="1100%"
@@ -133,7 +153,7 @@ function PreviewNode({
                   : undefined
             }
             strokeLinecap={node.borderStyle === "dotted" ? "round" : "butt"}
-            filter={node.boxShadow ? `url(#shadow-${node.id})` : undefined}
+            filter={node.boxShadow ? `url(#${shadowId})` : undefined}
           />
         </svg>
       )}
@@ -164,7 +184,9 @@ function PreviewNode({
             left: 0,
             top: 0,
             width: unit(Math.min(node.width, node.maxWidth ?? node.width)),
-            height: unit(Math.min(node.height, node.maxHeight ?? node.height)),
+            height: unit(
+              truncate ? Math.min(node.height, node.maxHeight ?? node.height) : node.height,
+            ),
             display: "flex",
             flexDirection: "column",
             justifyContent:
@@ -173,15 +195,19 @@ function PreviewNode({
                 : alignment === "bottom"
                   ? "flex-end"
                   : "flex-start",
-            padding: unit(node.padding ?? 0),
-            overflow: "hidden",
+            paddingTop: unit(top),
+            paddingRight: unit(right),
+            paddingBottom: unit(bottom),
+            paddingLeft: unit(left),
+            overflow: textOverflow,
           }}
         >
           <div
             style={{
               width: "100%",
-              overflow: "hidden",
-              ...(node.maxLines
+              whiteSpace,
+              overflow: textOverflow,
+              ...(truncate && node.maxLines
                 ? {
                     display: "-webkit-box",
                     WebkitBoxOrient: "vertical",
@@ -193,20 +219,16 @@ function PreviewNode({
                 : {}),
             }}
           >
-            {(node.whiteSpace === "normal" || node.whiteSpace === "nowrap"
-              ? [nodeContent(node, data, constants, fallbacks)]
-              : nodeContent(node, data, constants, fallbacks)
-                  .replace(/\r\n?/g, "\n")
-                  .replace(/\t/g, "    ")
-                  .split("\n")
-            ).map((paragraph, index) => (
-              <div
-                key={index}
-                style={{ minHeight: unit((node.fontSize ?? 14) * (node.lineHeight ?? 1.35)) }}
-              >
-                {paragraph || "\u200b"}
-              </div>
-            ))}
+            {normalizeWhitespace(nodeContent(node, data, constants, fallbacks), node.whiteSpace)
+              .split("\n")
+              .map((paragraph, index) => (
+                <div
+                  key={index}
+                  style={{ minHeight: unit((node.fontSize ?? 14) * (node.lineHeight ?? 1.35)) }}
+                >
+                  {paragraph || "\u200b"}
+                </div>
+              ))}
           </div>
         </div>
       )}
@@ -251,10 +273,12 @@ function PreviewNode({
           position: "absolute",
           inset: 0,
           borderRadius: "inherit",
-          overflow: ["Panel", "Frame"].includes(node.kind)
-            ? node.overflow === "auto" || node.overflow === "scroll"
+          overflow: isContainer(node)
+            ? canScrollContainer(node)
               ? node.overflow
-              : "hidden"
+              : clipsChildren(node)
+                ? "hidden"
+                : "visible"
             : undefined,
         }}
       >
@@ -263,9 +287,8 @@ function PreviewNode({
           .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0))
           .map((child) => (
             <PreviewNode
-              key={child.id}
+              key={child.instanceKey ?? JSON.stringify([child.id])}
               node={child}
-              data={data}
               constants={constants}
               fallbacks={fallbacks}
               parentWidth={node.width}
@@ -294,7 +317,7 @@ function PreviewNode({
 
 export function WidgetPreview({
   template,
-  data = template.mockData ?? defaultData,
+  data = template.fields ?? defaultData,
 }: {
   template: Template;
   data?: Data;
@@ -312,10 +335,9 @@ export function WidgetPreview({
       }}
     >
       <PreviewNode
-        node={resolveLayout(applyVisibility(template.root, data))}
+        node={resolveRenderTree(template.root, data)}
         constants={template.root.constants}
         fallbacks={template.fieldFallbacks}
-        data={data}
         parentWidth={template.root.width}
         parentHeight={template.root.height}
         canvasWidth={template.root.width}

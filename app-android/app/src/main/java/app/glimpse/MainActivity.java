@@ -268,7 +268,7 @@ public final class MainActivity extends GlimpseActivity {
                         .putExtra(TemplateActivity.EXTRA_PICK_ON_START, true)));
         String[] ids = TemplateLibrary.ids(this);
         section("模板库");
-        if (ids.length == 0) empty(R.drawable.nav_templates, "导入 Web 设计器导出的 JSON");
+        if (ids.length == 0) empty(R.drawable.nav_templates, "导入 Web 设计器导出的 .glimpse 文件");
         for (String id : ids) {
             JSONObject saved = TemplateLibrary.read(this, id);
             String name = saved.optString("name", "未命名模板");

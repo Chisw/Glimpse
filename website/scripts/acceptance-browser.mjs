@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -20,7 +21,7 @@ const exportTemplate = async (p) => {
   const waiting = p.waitForEvent("download");
   await p.getByRole("button", { name: "导出模板", exact: true }).click();
   const file = await waiting;
-  return JSON.parse(await readFile(await file.path(), "utf8"));
+  return JSON.parse(await unpackTemplate(await readFile(await file.path())));
 };
 const find = (n, id) =>
   n.id === id ? n : (n.children ?? []).map((c) => find(c, id)).find(Boolean);
@@ -44,21 +45,21 @@ try {
   pass("客户端下载为 GitHub Releases 外链，无二进制直链");
   const designer = await makePage("/designer?template=daily-word");
   await designer.locator("canvas").first().waitFor();
-  await designer.locator(".layer-row").filter({ hasText: "Serendipity" }).click();
+  await designer.locator('[data-node-id="word"] .layer-select').click();
   await designer.getByLabel("绑定字段", { exact: true }).waitFor();
-  await designer.getByRole("tab", { name: "数据", exact: true }).click();
+  await designer.getByRole("tab", { name: "字段", exact: true }).click();
   const mock = designer.getByRole("textbox", { name: "模拟查询数据 JSON" });
   const original = await mock.inputValue();
   const changed = JSON.parse(original);
   changed.quote.word = "Discovery";
   changed.weather.temperature = 18;
   await mock.fill(JSON.stringify(changed, null, 2));
-  await designer.getByText("已应用到画板", { exact: true }).waitFor();
   await mock.fill("{");
   await designer.locator(".mock-error").waitFor();
   assert.match(await designer.locator(".mock-error").textContent(), /保留上一次有效预览/);
   await mock.fill(JSON.stringify(changed, null, 2));
-  await designer.getByText("已应用到画板", { exact: true }).waitFor();
+  await designer.locator(".mock-error").waitFor({ state: "hidden" });
+  assert.deepEqual((await exportTemplate(designer)).fields, changed);
   pass("模拟 JSON 编辑、非法 JSON 提示及恢复通过");
   await designer.getByRole("tab", { name: "设计", exact: true }).click();
   const size = designer.getByLabel("字号", { exact: true });
@@ -115,7 +116,7 @@ try {
   await designer.goto("http://localhost:3000/designer");
   await designer.locator("canvas").first().waitFor();
   assert.equal((await exportTemplate(designer)).root.children.length, control.root.children.length);
-  await designer.getByRole("tab", { name: "数据", exact: true }).click();
+  await designer.getByRole("tab", { name: "字段", exact: true }).click();
   assert.match(
     await designer.getByRole("textbox", { name: "模拟查询数据 JSON" }).inputValue(),
     /Discovery/,

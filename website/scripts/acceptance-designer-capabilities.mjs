@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -35,15 +36,15 @@ try {
   const cancel = () =>
     page.getByRole("button", { name: "取消框架（Ctrl/⌘+Shift+F）", exact: true });
   const exported = async () => {
-    // Inspect the JSON produced by the real export button without changing Chrome download settings.
+    // Inspect the archive produced by the real export button without changing Chrome download settings.
     await page.evaluate(() => {
       window.unframeExport = null;
       if (window.captureUnframeExport) return;
       window.captureUnframeExport = true;
       const make = URL.createObjectURL;
       URL.createObjectURL = function (blob) {
-        if (blob.type === "application/json")
-          blob.text().then((text) => (window.unframeExport = text));
+        if (blob.type === "application/zip")
+          blob.arrayBuffer().then((bytes) => (window.unframeExport = Array.from(new Uint8Array(bytes))));
         return make.call(this, blob);
       };
       const click = HTMLAnchorElement.prototype.click;
@@ -54,7 +55,7 @@ try {
     });
     await page.getByRole("button", { name: "导出模板", exact: true }).click();
     await page.waitForFunction(() => window.unframeExport !== null);
-    return JSON.parse(await page.evaluate(() => window.unframeExport));
+    return JSON.parse(await unpackTemplate(Uint8Array.from(await page.evaluate(() => window.unframeExport))));
   };
   const load = async (template) => {
     await input("导入模板文件").setInputFiles({
@@ -74,7 +75,7 @@ try {
     schemaVersion: 1,
     id: "refinements",
     name: "设计器能力收敛验收",
-    mockData: { theme: { primary: "#123456" }, query: { id: "a/b", count: 0, enabled: false } },
+    fields: { theme: { primary: "#123456" }, query: { id: "a/b", count: 0, enabled: false } },
     root: {
       id: "root",
       kind: "Panel",
@@ -236,13 +237,17 @@ try {
   const request = JSON.parse(await page.getByLabel("接口请求预览", { exact: true }).textContent());
   assert.equal(request.request.url, "https://example.com/items/a%2Fb");
   assert.deepEqual(request.request.body, { count: 0, enabled: false });
-  await edit("边框宽度", "2.26");
-  await expect(input("边框宽度")).toHaveValue("2.3");
-  await expect(input("边框宽度")).toHaveAttribute("step", "1");
+  const border = page.getByRole("region", { name: "边框", exact: true });
+  await border.getByRole("switch", { name: "启用边框", exact: true }).check();
+  const borderWidth = border.getByLabel("宽度", { exact: true });
+  await borderWidth.fill("2.26");
+  await borderWidth.press("Enter");
+  await expect(borderWidth).toHaveValue("2");
+  await expect(borderWidth).toHaveAttribute("step", "1");
   const exportedAction = (await exported()).root.children.at(-1).action;
   assert.equal(exportedAction.type, "request");
   assert.equal(exportedAction.body.count, "${query.count}");
-  passed.push("接口 URL/Headers/Body 注入及类型保留，导出原表达式，边框步进与一位小数");
+  passed.push("接口 URL/Headers/Body 注入及类型保留，导出原表达式，边框步进与整数");
   await layer("图片节点").click();
   await page.locator('input[type="file"][accept="image/png,image/jpeg,image/webp"]').setInputFiles({
     name: "test.gif",

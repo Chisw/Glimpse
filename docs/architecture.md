@@ -442,7 +442,7 @@ SQLite 与 HTTP 是并列的查询来源。SQLite 文件导入统一产出 `sqli
 
 以嵌套节点树表达视觉结构，不再以扁平的 elements 数组作为核心模型。根节点为 Panel，Frame 作为可嵌套容器，内容节点包括 Text、Img、Svg、Control 和 Shape；Control 类型包括 button、progress，进度通过 shape: bar / circle 表示进度条或进度环，方向通过 rotation 调整
 
-Node 公共属性包含 padding、position、top、right、bottom、left、width、height、rotation、borderRadius、borderWidth、borderStyle、borderColor、boxShadow、backgroundColor、opacity、zIndex 和可选 action。Text 定义静态/绑定/时间内容及文字样式，并支持 maxWidth、maxHeight 与 overflow: truncate。Img 定义静态或绑定的 src。Control（含进度）继承 Node.action
+Node 公共属性包含 padding、paddingTop、paddingRight、paddingBottom、paddingLeft、position、top、right、bottom、left、width、height、rotation、borderRadius、borderWidth、borderStyle、borderColor、boxShadow、backgroundColor、opacity、zIndex 和可选 action。Text 定义静态/绑定/时间内容及文字样式，并支持 maxWidth、maxHeight 与 overflow: truncate。Img 定义静态或绑定的 src。Control（含进度）继承 Node.action
 
 序列化、绑定和 action 示例集中在 [Widget 模型](widget-model.md)，示例字段为协议草案；Web 已实现绝对定位、嵌套百分比尺寸和容器 overflow
 
@@ -728,7 +728,7 @@ iOS 不允许将 Widget 当作普通后台定时任务运行。
 
 ## 11.1 技术方案
 
-Web 入口统一位于 `website/`，覆盖功能介绍、客户端下载、模板列表与模板设计器。设计器三栏为左侧窄列 Tab（设计、数据、常量）及对应内容面板、中间画板、右侧 Node 详细配置。多个数据源的模拟结果合并为一个按查询名分组的对象。
+Web 入口统一位于 `website/`，覆盖功能介绍、客户端下载、模板列表与模板设计器。设计器三栏为左侧窄列 Tab（设计、字段、常量）及对应内容面板、中央操作栏与画板、右侧 Node 详细配置。左右面板撑满工作区高度。多个数据源的模拟结果合并为一个按查询名分组的对象。
 
 网站采用 Next.js + React + TypeScript、Tailwind CSS、Remix Icon 和 pnpm。设计器使用 Konva/react-konva、Zustand。模块职责、第一版实现及边界见 [Website 架构](website-architecture.md)。
 
@@ -1169,7 +1169,7 @@ Escape 或窗口失去焦点取消当前选框，缩放、拖动节点继续使�
 
 ## Android 模板预览与桌面快照
 
-当前 Android Java 应用直接导入 Web Designer 的 schemaVersion 1 JSON。构建 APK 时将客户端渲染入口与 Web Template Core 打包为离线资源，由应用内 WebView 渲染为画板位图。每个桌面实例保存模板、查询数据快照和同一张位图，RemoteViews 负责显示和打开原生配置页。具体接入范围见 [Android MVP](android-mvp.md#web-模板接入)
+当前 Android Java 应用可导入 Web 设计器导出的 `.glimpse` ZIP 模板包，读取其中的 schemaVersion 1 JSON。构建 APK 时将客户端渲染入口与 Web Template Core 打包为离线资源，由应用内 WebView 渲染为画板位图。每个桌面实例保存模板、查询数据快照和同一张位图，RemoteViews 负责显示和打开原生配置页。具体接入范围见 [Android MVP](android-mvp.md#web-模板接入)
 
 ### Android 管理入口与持久化
 
@@ -1180,3 +1180,8 @@ Android 设置中的共享字体目录由系统文件选择器授予只读访问
 
 
 Android 小组件快照保存实例的 `queryBindings`、抽取状态和外观设置。刷新端在工作线程按稳定查询 ID 读取查询定义，取数并映射字段，再用 WebView 生成新位图。只有查询与渲染均成功才替换桌面快照，后台使用 JobScheduler 的周期任务。HTTPS 请求头通过独立的本机凭据存储解析引用
+
+
+## 循环框架渲染
+
+Template Core 先解析原始布局，再按数组为 Frame 生成渲染实例，每个实例携带独立的字段作用域和运行时标识。Web 画布预览、网页组件预览和 Android 位图快照复用此流程。实例只存在于渲染树，模板序列化与编辑使用原始节点

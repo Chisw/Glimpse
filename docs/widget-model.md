@@ -34,7 +34,7 @@
 
 ```text
 Node {
-    padding,
+    padding, paddingTop, paddingRight, paddingBottom, paddingLeft,
     position: absolute, positionMode: coord | position, x, y, top, right, bottom, left,
     width, height, rotation,
     borderRadius, borderWidth, borderStyle, borderColor,
@@ -84,8 +84,8 @@ Web 设计器支持角度输入、画板旋转手柄及 JSON/草稿持久化；�
 
 ## 2.0.1 边框、阴影与透明度
 
-公共节点支持 borderWidth、borderStyle、borderColor，borderStyle 为 none / solid / dashed / dotted，分别为隐藏、实线、虚线、点线
-边框默认宽度为 0，设置宽度后默认实线；在节点尺寸内绘制，不改变 x/y 和 width/height，过大的有效边框宽度限制为较短边的一半
+公共节点支持 borderWidth、borderStyle、borderColor，borderStyle 为 solid / dashed / dotted，分别为实线、虚线、点线；borderWidth 为 0 时不绘制边框
+边框默认关闭，启用时宽度默认 1、样式默认实线。新建直线以宽度为 1 的线条显示。边框在节点尺寸内绘制，不改变 x/y 和 width/height，过大的有效边框宽度限制为较短边的一半
 
 boxShadow 是单层外阴影配置，不是任意 CSS 字符串；包括 offsetX、offsetY、blur、spread、color 和 opacity
 位置、模糊和扩散使用逻辑画板像素，color 为六位十六进制颜色或完整 ${query.field} 绑定，opacity 使用 0–1；未配置 boxShadow 时没有阴影，不支持 inset 和多层阴影
@@ -170,7 +170,7 @@ Web/Android/iOS 分别实现名称解析与实际绘制；实际使用的字体�
 - `maxWidth`：文本节点的最大宽度。
 - `maxHeight`：文本节点的最大高度。
 - 它们约束文本节点的布局尺寸，不等同于最大行数；具体尺寸单位及与 width/height 的冲突校验规则随布局协议确定。
-- `overflow: "truncate"`：在节点可显示范围内截断溢出文本；Web 预览使用省略号，原生端尚需实现。
+- `overflow: "truncate"` 为默认模式，在节点可显示范围内截断溢出文本。选择 `overflow: "none"` 后保留整段文字，仍受父容器和画板裁剪
 
 ```json
 {
@@ -194,7 +194,7 @@ Web 设计器的 Text 与带文字的 Control 已接入以下属性，使用可�
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| lineHeight | 1.35 | 行高倍数，实际行高 = fontSize × lineHeight，支持 0.5–5 |
+| lineHeight | 1.35 | 行高倍数，实际行高 = fontSize × lineHeight，支持 0.5–5；Web 以 50%–500% 的整数百分比编辑 |
 | letterSpacing | 0 | 字符间距，逻辑像素，支持 -20–100 |
 | wordSpacing | 0 | 普通空格 U+0020 的额外间距，逻辑像素，支持 -50–200 |
 | textIndent | 0 | 每个硬换行段落的首行缩进，逻辑像素，支持 -500–500；自动折行不重复缩进 |
@@ -212,7 +212,7 @@ Web 设计器的 Text 与带文字的 Control 已接入以下属性，使用可�
 
 wordBreak 规则：normal 保持英文单词、允许常见中日韩字符间断行；break-all 允许在完整字符簇之间断行，不拆开 emoji/组合字符；keep-all 保持连续文字，仅在空格和支持的标点边界断行
 不可断空格保持不换行，常见中文闭合标点不会单独出现在行首；规则面向通用中英文场景，不等同于完整浏览器 CSS / 全部 Unicode 行断算法
-nowrap 和 pre 禁止自动折行，优先于 wordBreak；whiteSpace 合并硬换行时视为单段，只进行一次首行缩进
+默认情况下 nowrap 和 pre 禁止自动折行。顶部「自动换行」可用可选的 `textWrap` 覆盖这个默认值，保留空白与手动换行规则；修改空白处理模式会重置覆盖值
 
 实际字体与间距共同参与测量、换行、缩进、对齐和截断；超过尺寸时 truncate 在最后可见行或横向溢出处使用省略号，不提供自动滚动
 Web Canvas 使用共享的排版规则和浏览器字体测量；HTML 模板缩略预览映射到对应 CSS，不能保证所有字体和复杂语言场景逐像素一致
@@ -326,7 +326,7 @@ Web 设计器在 URL 输入框下方实时显示“当前预览”，随左侧�
 
 ## 7. 后续需要确定的协议细节
 
-- 更丰富的 padding 表示方式和最大尺寸规则；当前 top/right/bottom/left 与 width/height 已支持像素和百分比
+- 更多最大尺寸规则；当前 top/right/bottom/left 与 width/height 已支持像素和百分比
 - truncate 的跨平台省略标记一致性
 - 进度控件的原生运行时、动态更新频率和跨平台渲染一致性
 - 多查询执行与失败语义、字段映射路径及刷新范围。
@@ -375,7 +375,7 @@ Frame 自身使用与其他 Node 相同的定位、尺寸、旋转和样式规�
 
 所有内容节点使用绝对定位，position 省略时同样按 absolute 处理
 width、height、top、right、bottom、left 接受像素数值、px 字符串或百分比字符串，例如 20、"20px"、"25%"
-水平位置与宽度的百分比相对父容器内容宽度（width − 2 × padding），垂直位置与高度相对内容高度（height − 2 × padding）；子节点坐标原点为父容器内容区域左上角，X/Y 和边距锚点也基于该原点
+水平位置与宽度的百分比相对父容器内容宽度（width − 左内边距 − 右内边距），垂直位置与高度相对内容高度（height − 上内边距 − 下内边距）；子节点坐标原点为父容器内容区域左上角，X/Y 和边距锚点也基于该原点
 父容器先确定尺寸，再计算子节点；容器尺寸不受任何后代内容影响
 顶层 Panel 没有上层参照，宽高保持像素数值，不能使用百分比
 
@@ -417,13 +417,14 @@ width、height、top、right、bottom、left 接受像素数值、px 字符串�
 
 ### 容器溢出
 
-Panel 与 Frame 的 overflow 为 hidden / auto / scroll，默认 hidden
+Panel 与 Frame 的 overflow 为 hidden / auto / scroll / visible，默认 hidden
 hidden 裁剪超出容器边界的子内容，不提供用户滚动
+visible 显示超出框架边界的子内容，不提供滚动条和滚动，内容仍受祖先裁剪边界与画板边界限制
 auto 仅在内容超过容器宽高时出现对应方向的滚动条，scroll 始终显示两个方向的滚动条
 Web 预览模式支持滚轮或触控板滚动，Shift + 滚轮横向滚动，嵌套容器在滚到边界后由上层容器接续处理
-滚动范围依据直接子节点的旋转后布局边界计算，不修改容器自身宽高；子容器在自身边界内处理其后代溢出
+滚动范围依据直接子节点与可见溢出后代的旋转后布局边界计算，不修改容器自身宽高
 滚动偏移为预览状态，不写入模板；切换为 hidden 时按原点裁剪
-Text 的 overflow 为 truncate，与容器的溢出枚举按节点类型区分
+Text 和按钮的 overflow 为 truncate 或 none，与容器的溢出枚举按节点类型区分
 
 ### 多选、创建框架与对齐
 
@@ -469,7 +470,7 @@ Ctrl+F（macOS 为 Command+F）在最近公共父容器内生成真正的 Frame�
 
 Node 使用完整 `$constName` 引用整值；动态 Text 的占位符使用 `${$CONSTS.$constName}` 引用常量值。两种写法均不执行表达式或递归引用。尺寸常量适用于非根节点 width / height / top / right / bottom / left，支持数值、px、%；色值适用于 color / backgroundColor / borderColor / boxShadow.color；文本适用于 content / src
 根 Panel 宽高保持固定像素数值；`${query.field}` 继续表示查询数据绑定，与 `$constName` 区分
-常量值在渲染边界解析，原始引用保留在草稿及导出 JSON 中；修改常量、删除常量可撤销和重做
+常量值在渲染边界解析，原始引用保留在草稿及导出包的 template.json 中；修改常量、删除常量可撤销和重做
 常量名以英文字母或下划线开头，后续允许字母、数字和下划线，不允许重复或原型属性名，最多 100 项
 常量值在 Enter 或移出输入框后应用；缺失或类型不匹配时，尺寸回退为 1、色值为 #000000、文本为空
 手动修改尺寸或位置会将对应引用替换为实际值，未改变的引用保留；常量百分比定位沿用方向键限制
@@ -482,22 +483,24 @@ Web 画板与 HTML 缩略预览均遵循相同模式，配置随模板保存及�
 ## 节点编辑与模板数据补充
 
 Frame 在界面中统一命名为“框架”；Panel 仍为根画板，不允许删除
-图层树悬停或键盘焦点进入一行后，在类型位置显示删除按钮；只删除该行节点及其后代，不连带删除其他选中节点，支持撤销和重做
+图层树悬停或键盘焦点进入一行后，在行右侧显示删除按钮；只删除该行节点及其后代，不连带删除其他选中节点，支持撤销和重做
 旋转手柄与节点顶部之间的距离由 50 缩短为 25，仍按原有规则旋转；靠近画板顶部的节点可以更容易访问手柄
 顶部按钮顺序为预览、导入模板、查看模板 JSON、导出模板；预览使用眼睛图标
 
-父 Frame / Panel 的 padding 从四侧均匀扣除，得到非负内容尺寸，百分比宽高、四侧锚点和 X/Y 均基于此内容区域；绘图时加回父 padding 偏移
+`padding` 是四个方向的默认值，`paddingTop`、`paddingRight`、`paddingBottom`、`paddingLeft` 分别覆盖对应方向，允许显式设为 0。数值范围为 0–100 逻辑像素，统一值省略时按 0 处理
+
+Frame / Panel 按方向扣除内边距，百分比宽高和四侧锚点以剩余内容尺寸为基准，X/Y 原点向右、向下分别偏移左、上内边距
 尺寸不足两侧 padding 时内容宽高最小为 0.001 逻辑像素，避免几何变换出现除零；拖入、拖动、缩放、对齐和创建框架使用相同坐标转换，不把视觉 padding 写进子节点 X/Y
 Text 自身 padding 继续用于文字排版，不影响其父级尺寸参照
 
-Template JSON 保持 schemaVersion: 1，并新增可选 mockData 对象；模板常量仍位于 root.constants，所有 Node 的 $constName 引用保持原样
+Template JSON 保持 schemaVersion: 1，并使用可选的 `fields` 对象存储字段示例值；模板常量仍位于 root.constants，所有 Node 的 $constName 引用保持原样
 
 ```json
 {
   "schemaVersion": 1,
   "id": "example",
   "name": "示例",
-  "mockData": { "quote": { "title": "示例数据" } },
+  "fields": { "quote": { "title": "示例数据" } },
   "root": {
     "id": "panel", "kind": "Panel", "name": "画板",
     "x": 0, "y": 0, "width": 360, "height": 270,
@@ -508,9 +511,9 @@ Template JSON 保持 schemaVersion: 1，并新增可选 mockData 对象；模板
 ```
 
 导出使用数据模块当前 JSON，若 JSON 无效则阻止导出并显示错误，避免悄悄携带上一次的数据
-导入同时恢复 mockData 与常量；旧模板没有 mockData 时使用内置默认模拟数据，不沿用上一份模板的数据
+导入同时恢复 fields 与常量；模板未提供 `fields` 时使用内置默认模拟数据，不沿用上一份模板的数据
 本地草稿仍保留编辑中的 mockText 和上一次有效 data，非法 JSON 草稿可以恢复，导出只接受有效对象
-HTML 模板预览未显式传入 data 时优先使用模板 mockData
+HTML 模板预览未显式传入 data 时优先使用模板 fields
 
 ### Svg 图标节点
 
@@ -549,7 +552,7 @@ Shape.geometry 在创建时确定为 line / ellipse / rectangle；Control.type �
 
 ## 取消框架
 
-选中一个或多个 Frame 后，点击顶部“取消框架”按钮，或按 Ctrl+Shift+F / macOS Command+Shift+F；单个框架也可在右侧“框架与画板”模块点击“取消框架”
+选中一个或多个 Frame 后，点击顶部“取消框架”按钮，或按 Ctrl+Shift+F / macOS Command+Shift+F
 取消框架只移除 Frame，将直接子节点提升到上一层；嵌套子框架保留，选中祖先与后代时只处理最外层选中的框架
 按当前布局换算子节点的位置、尺寸、旋转、内边距偏移与滚动偏移，保留 ID、内容、绑定和各节点自身样式，并将框架透明度合入子节点
 百分比尺寸和锚点相对新父节点重新表达；尺寸常量若在新父节点下会改变显示尺寸，则替换成对应数值，常量定义保留
@@ -567,13 +570,15 @@ Shape.geometry 在创建时确定为 line / ellipse / rectangle；Control.type �
 
 `borderRadius` 接受统一数值或四个数值的数组，数组顺序为左上、右上、右下、左下，单位为逻辑 px，各边相邻圆角总和超出边长时按比例缩小
 
-Web 布局编辑输入提交时保留两位小数并四舍五入；常量引用不转换为数值
+Web 设计器的数字配置提交时四舍五入为整数，数字输入与滑块步进为 1。尺寸和定位保留 px、% 或常量引用
 
 ## 画板行列与静态能力
 
 Panel 隐藏宽、高、旋转和层级的编辑项，改为配置 columns / rows（1–12 的整数），每格 90 个逻辑像素；修改行列数时同步计算 width / height，预览模式同样可调整以观察百分比布局变化，节点自身配置不随画板缩放改写
 
-图片上传只接受 PNG / JPEG / WebP 并检查 MIME，拒绝 GIF；文本只提供静态截断，不提供跑马灯或文本滚动
+图片上传只接受 PNG / JPEG / WebP 并检查 MIME，拒绝 GIF。上传本地图片时以 Base64 内嵌，输入 HTTP(S) 地址时原样保存，绑定字段也可提供远程地址。Web 设计器预览需要图片服务器允许跨域访问，Android 在渲染时下载图片。文本溢出支持静态截断或不处理
+
+本地图片上传入口提示先调整尺寸并压缩体积，另起一行右对齐放置在新标签页打开的 TinyPNG 链接
 
 背景图片使用 Frame 内的 Img 表达，Img 置于其他内容下方并设定尺寸与 objectFit，不增加专用背景图片字段
 
@@ -595,7 +600,7 @@ Panel 隐藏宽、高、旋转和层级的编辑项，改为配置 columns / row
 
 ## 边框宽度
 
-边框宽度输入步进为 1，提交时四舍五入保留一位小数
+边框宽度输入步进为 1，提交时四舍五入为整数
 
 ## 节点复制、锁定、隐藏与排序
 
@@ -617,7 +622,7 @@ Panel 隐藏宽、高、旋转和层级的编辑项，改为配置 columns / row
 
 ## 文本最大行数与日期格式
 
-`maxLines` 为可选的 1–1000 整数，与文本可用高度共同限制可见行数，取更严格的限制，最后一行显示省略号；留空不限制行数，不改变节点尺寸
+截断模式下，`maxLines` 为可选的 1–1000 整数，与文本可用高度共同限制可见行数，取更严格的限制，最后一行显示省略号；留空不限制行数，不改变节点尺寸
 
 Text 的 `dateDisplay` 用于静态内容或绑定值的日期时间格式化，包含 input、format 和可选 timeZone，不读取当前时间，不自动刷新
 
@@ -626,3 +631,25 @@ input 为 iso / seconds / milliseconds，分别表示 ISO 日期或显式带时�
 format 支持 YYYY-MM-DD、YYYY/MM/DD、YYYY-MM-DD HH:mm、YYYY-MM-DD HH:mm:ss、HH:mm、HH:mm:ss；无效日期显示“无效日期”，缺失绑定沿用字段占位提示，显示格式不修改原始数据
 
 Canvas 与 HTML 预览共享日期值格式化，原生客户端需按同一输入单位、时区与排版语义适配
+
+
+## 框架循环渲染
+
+仅 Frame 支持可选的 `repeat`，同一条祖先链最多有一个循环框架
+
+```json
+{ "repeat": { "source": "quote.list", "direction": "horizontal", "gap": 10 } }
+```
+
+- `source` 从全局数据读取对象数组，空数组、缺失路径或其他数据类型产生零个实例，最多使用数组前 50 项
+- `direction` 为 `horizontal` 或 `vertical`，`gap` 为 0–4000 的整数逻辑像素
+- 框架及子节点的字段路径默认相对当前数组项，例如 `name`；访问全局数据时使用 `$root.quote.title`。文本模板、图片、进度、颜色和显示条件沿用相同的字段作用域
+- 首项沿用原框架的坐标或定位。横向第 n 项的 X 为首项 X 加 `n × (框架宽度 + gap)`，纵向同理使用 Y 和高度，n 从 0 开始。百分比先按父级内容尺寸解析，间距按框架旋转前的外部尺寸计算
+- 显示条件按项计算，隐藏的实例仍保留原数组序号对应的位置。父容器的裁剪和滚动规则沿用现有渲染行为
+
+
+## 模板包
+
+`.glimpse` 是 ZIP 压缩的模板包，根目录仅包含一个以 UTF-8 编码的 `template.json`。该文件沿用模板 JSON 协议，嵌入式图片仍保存在 JSON 中
+
+Web 设计器导出和网站内置模板下载均使用 `.glimpse`。Web 和 Android 导入时解压并校验模板，也可直接导入普通 JSON。模板包最多 7 MiB，解压后的模板 JSON 最多 6 MiB

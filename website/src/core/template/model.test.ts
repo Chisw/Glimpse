@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { catalog, getTemplate } from "./samples";
 import { applyVisibility, matchesVisibility } from "./field-rules";
+import { resolveRenderTree } from "./repeat";
+import { packTemplate, unpackTemplate } from "./template-package";
 
 import { parseTemplate, parseMock, resolvePath, nodeContent, updateNode, findNode } from "./model";
 test("all shipped templates pass import validation and round-trip", () => {
@@ -890,16 +892,16 @@ test("template JSON includes mock results and constants and load restores both",
   const previous = useDesigner.getState();
   try {
     const template = getTemplate("blank");
-    template.mockData = { quote: { word: "Imported", count: 0, enabled: false } };
+    template.fields = { quote: { word: "Imported", count: 0, enabled: false } };
     template.root.constants = { primary: { type: "color", value: "#123456" } };
     const imported = parseTemplate(JSON.parse(JSON.stringify(template)));
     useDesigner.getState().load(imported);
-    assert.deepEqual(useDesigner.getState().data, template.mockData);
-    assert.deepEqual(JSON.parse(useDesigner.getState().mockText), template.mockData);
+    assert.deepEqual(useDesigner.getState().data, template.fields);
+    assert.deepEqual(JSON.parse(useDesigner.getState().mockText), template.fields);
     assert.deepEqual(useDesigner.getState().template.root.constants, template.root.constants);
     useDesigner.getState().load(getTemplate("blank"));
-    assert.notDeepEqual(useDesigner.getState().data, template.mockData);
-    assert.throws(() => parseTemplate({ ...template, mockData: [] }));
+    assert.notDeepEqual(useDesigner.getState().data, template.fields);
+    assert.throws(() => parseTemplate({ ...template, fields: [] }));
   } finally {
     useDesigner.setState(previous, true);
   }
@@ -1774,4 +1776,161 @@ test("visibility distinguishes missing fields from null after JSON round-trip", 
   assert.equal(matchesVisibility(restored, { quote: { word: null } }), false);
   assert.equal(matchesVisibility({ ...restored, value: null }, { quote: {} }), false);
   assert.equal(matchesVisibility({ ...restored, value: null }, { quote: { word: null } }), true);
+});
+
+test("repeat frames expand resolved anchors with item scope and preserve the source tree", () => {
+  const data = {
+    quote: {
+      title: "Global",
+      list: [
+        { name: "a", active: true },
+        { name: "b", active: false },
+      ],
+    },
+  };
+  const template = parseTemplate({
+    schemaVersion: 1,
+    id: "repeat",
+    name: "repeat",
+    root: {
+      id: "root",
+      kind: "Panel",
+      name: "Panel",
+      x: 0,
+      y: 0,
+      width: 360,
+      height: 270,
+      paddingLeft: 20,
+      paddingRight: 40,
+      children: [
+        {
+          id: "frame",
+          kind: "Frame",
+          name: "Frame",
+          x: 0,
+          y: 0,
+          width: "20%",
+          height: 40,
+          positionMode: "position",
+          right: "50%",
+          top: 10,
+          repeat: { source: "quote.list", direction: "horizontal", gap: 10 },
+          children: [
+            {
+              id: "text",
+              kind: "Text",
+              name: "Text",
+              x: 0,
+              y: 0,
+              width: "100%",
+              height: 20,
+              binding: "name",
+              visibilityCondition: { path: "active", operator: "=", value: true },
+            },
+          ],
+        },
+      ],
+    },
+  });
+  const [first, second] = resolveRenderTree(template.root, data).children!;
+  assert.deepEqual([first.x, second.x, first.y, second.y], [110, 180, 10, 10]);
+  const firstText = first.children![0];
+  const secondText = second.children![0];
+  assert.equal(nodeContent(firstText, firstText.bindingData), "a");
+  assert.equal(nodeContent(secondText, secondText.bindingData), "b");
+  assert.equal(resolvePath(secondText.bindingData, "$root.quote.title"), "Global");
+  assert.equal(resolvePath(secondText.bindingData, "quote.title"), undefined);
+  assert.equal(firstText.hidden, false);
+  assert.equal(secondText.hidden, true);
+  assert.notEqual(firstText.instanceKey, secondText.instanceKey);
+  assert.equal(template.root.children!.length, 1);
+  assert.equal(resolveRenderTree(template.root, {}).children!.length, 0);
+  assert.equal(
+    resolveRenderTree(template.root, { quote: { list: [{ name: "a" }, 2] } }).children!.length,
+    0,
+  );
+  assert.equal(resolveRenderTree(template.root, {}, true).children!.length, 1);
+  const frame = template.root.children![0];
+  frame.repeat!.direction = "vertical";
+  assert.deepEqual(
+    resolveRenderTree(template.root, data).children!.map(({ x, y }) => [x, y]),
+    [
+      [110, 10],
+      [110, 60],
+    ],
+  );
+  assert.equal(
+    resolveRenderTree(template.root, { quote: { list: Array.from({ length: 51 }, () => ({})) } })
+      .children!.length,
+    50,
+  );
+  frame.children = [{ ...frame, id: "nested", children: [] }];
+  assert.throws(() => parseTemplate(template), /仅支持单层框架/);
+});
+
+test("template packages compress the original UTF-8 JSON and reject corrupt archives", async () => {
+  const template = getTemplate("daily-word");
+  const json = JSON.stringify(template);
+  const packed = await packTemplate(json);
+  assert.deepEqual([...packed.slice(0, 4)], [0x50, 0x4b, 3, 4]);
+  assert.ok(packed.byteLength < new TextEncoder().encode(json).byteLength);
+  assert.deepEqual(parseTemplate(JSON.parse(await unpackTemplate(packed))), template);
+  assert.equal(await unpackTemplate(new TextEncoder().encode(json)), json);
+  await assert.rejects(unpackTemplate(packed.slice(0, 40)));
+  await assert.rejects(packTemplate(" ".repeat(6 * 1024 * 1024 + 1)), /6 MiB/);
+});
+
+test("visible frame overflow extends its scrollable ancestor and allows selecting overflowing children", () => {
+  const template = getTemplate("blank");
+  template.root.overflow = "auto";
+  const child = { ...createNode("Text", 90, 20), id: "outside", width: 50, height: 20 };
+  const frame = {
+    ...createNode("Frame", 260, 30),
+    width: 70,
+    height: 60,
+    overflow: "visible" as const,
+    children: [child],
+  };
+  template.root.children = [frame];
+  assert.equal(parseTemplate(template).root.children![0].overflow, "visible");
+  const root = resolveLayout(template.root);
+  assert.equal(contentExtent(root).width, 400);
+  assert.deepEqual(scrollPosition(root.children![0], { x: 30, y: 30 }), { x: 0, y: 0 });
+  const box = { x: 352, y: 52, width: 5, height: 5 };
+  assert.deepEqual(marqueeSelection(template.root, box, {}, "intersect"), ["outside"]);
+  template.root.children = [{ ...frame, overflow: "hidden" }];
+  assert.deepEqual(marqueeSelection(template.root, box, {}, "intersect"), []);
+  assert.equal(contentExtent(resolveLayout(template.root)).width, 360);
+});
+
+test("text can preserve manual line breaks with wrapping off and show overflow without ellipsis", async () => {
+  const { layoutText } = await import("./text-layout");
+  const content = "abcdef\nxy";
+  const node = {
+    ...createNode("Text"),
+    width: 30,
+    height: 15,
+    fontSize: 10,
+    lineHeight: 1,
+    maxLines: 1,
+    whiteSpace: "pre-line" as const,
+    textWrap: false,
+    overflow: "none" as const,
+  };
+  const measure = (text: string) => text.length * 10;
+  const full = layoutText(content, node, measure);
+  assert.deepEqual(
+    full.lines.map((line) => line.text),
+    ["abcdef", "xy"],
+  );
+  assert.equal(full.truncated, false);
+  const truncated = layoutText(content, { ...node, overflow: undefined }, measure);
+  assert.deepEqual(
+    truncated.lines.map((line) => line.text),
+    ["ab…"],
+  );
+  assert.equal(truncated.truncated, true);
+  const template = getTemplate("blank");
+  template.root.children = [node];
+  assert.equal(parseTemplate(template).root.children![0].textWrap, false);
 });

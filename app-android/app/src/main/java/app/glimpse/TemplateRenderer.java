@@ -46,6 +46,11 @@ final class TemplateRenderer implements AutoCloseable {
                     if ((ORIGIN + "/renderer.html").equals(url)) return asset(context, "renderer.html", "text/html");
                     if ((ORIGIN + "/renderer.js").equals(url)) return asset(context, "renderer.js", "application/javascript");
                     if ((ORIGIN + "/logo.png").equals(url)) return asset(context, "logo.png", "image/png");
+                    if (url.startsWith(ORIGIN + "/remote-image?")) {
+                        // Serve validated image bytes at the renderer origin so the canvas remains readable.
+                        String source = request.getUrl().getQueryParameter("src");
+                        if (source != null) return RemoteImage.open(source);
+                    }
                     if (url.startsWith(ORIGIN + "/fonts/")) {
                         return new WebResourceResponse("application/octet-stream", null,
                                 FontLibrary.openFace(context, fonts, request.getUrl().getPath()));

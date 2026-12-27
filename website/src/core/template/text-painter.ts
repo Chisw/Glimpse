@@ -1,5 +1,6 @@
 import { fontFamilyToCss } from "./fonts";
 import { graphemes, type layoutText } from "./text-layout";
+import { truncatesText } from "./node-types";
 import type { WidgetNode } from "./model";
 
 /** Prefer the browser's shaping engine; fall back only for missing spacing APIs. */
@@ -59,9 +60,11 @@ export function paintText(
   layout: ReturnType<typeof layoutText>,
 ) {
   native.save();
-  native.beginPath();
-  native.rect(0, 0, layout.width, layout.height);
-  native.clip();
+  if (truncatesText(node)) {
+    native.beginPath();
+    native.rect(0, 0, layout.width, layout.height);
+    native.clip();
+  }
   native.fillStyle = node.color ?? "#302d39";
   native.strokeStyle = node.color ?? "#302d39";
   native.lineWidth = Math.max(0.75, (node.fontSize ?? 14) / 16);

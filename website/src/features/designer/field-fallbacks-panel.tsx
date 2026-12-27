@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from "react";
+import { Icon } from "@/components/icon";
 import { isFieldValue, validFieldPath } from "@/core/template/field-rules";
+import { roundInteger } from "@/core/template/numeric";
 import { useDesigner } from "./state";
 
 export function FieldFallbacksPanel() {
   const template = useDesigner((state) => state.template);
   const commit = useDesigner((state) => state.commit);
+  const [adding, setAdding] = useState(false);
   const [path, setPath] = useState("");
   const [value, setValue] = useState("");
   const [editing, setEditing] = useState<string>();
@@ -12,6 +15,7 @@ export function FieldFallbacksPanel() {
   const fallbacks = template.fieldFallbacks ?? {};
 
   function reset() {
+    setAdding(false);
     setPath("");
     setValue("");
     setEditing(undefined);
@@ -42,76 +46,145 @@ export function FieldFallbacksPanel() {
     }
     const next = { ...fallbacks };
     if (editing !== undefined) delete next[editing];
-    next[field] = parsed;
+    next[field] = typeof parsed === "number" ? roundInteger(parsed) : parsed;
     commit({ ...template, fieldFallbacks: next });
     reset();
+  }
+
+  function editRow() {
+    return (
+      <tr key={editing === undefined ? "draft" : `field:${editing}`}>
+        <td>
+          <input
+            autoFocus
+            aria-label="兜底字段路径"
+            value={path}
+            placeholder="quote.all"
+            onChange={(event) => setPath(event.target.value)}
+          />
+        </td>
+        <td>
+          <div className="designer-table-cell">
+            <input
+              aria-label="兜底值（JSON）"
+              value={value}
+              placeholder={'64 或 "未知"'}
+              onChange={(event) => setValue(event.target.value)}
+            />
+            <button
+              type="submit"
+              className="tool-button"
+              aria-label="保存兜底值"
+              title="保存兜底值"
+            >
+              <Icon name="check-line" />
+            </button>
+            <button
+              type="button"
+              className="tool-button"
+              aria-label="取消编辑兜底值"
+              title="取消"
+              onClick={reset}
+            >
+              <Icon name="close-line" />
+            </button>
+          </div>
+        </td>
+      </tr>
+    );
   }
 
   return (
     <section className="property-section">
       <h3>字段兜底值</h3>
-      <p className="binding-help">查询字段缺失或为 null 时用于展示</p>
-      {Object.entries(fallbacks).map(([field, fallback]) => (
-        <div key={field} className="flex items-center gap-2 py-1">
-          <span className="min-w-0 flex-1 truncate" title={field}>
-            {field} = {JSON.stringify(fallback)}
-          </span>
-          <button
-            type="button"
-            aria-label={`编辑兜底值 ${field}`}
-            onClick={() => {
-              setEditing(field);
-              setPath(field);
-              setValue(JSON.stringify(fallback));
-              setError("");
-            }}
-          >
-            编辑
-          </button>
-          <button
-            type="button"
-            aria-label={`删除兜底值 ${field}`}
-            onClick={() => {
-              const next = { ...fallbacks };
-              delete next[field];
-              commit({ ...template, fieldFallbacks: Object.keys(next).length ? next : undefined });
-              if (editing === field) reset();
-            }}
-          >
-            删除
-          </button>
-        </div>
-      ))}
-      <form onSubmit={save} className="property-grid mt-3">
-        <label className="field full">
-          <span>兜底字段路径</span>
-          <input
-            value={path}
-            placeholder="例如 quote.all"
-            onChange={(event) => setPath(event.target.value)}
-          />
-        </label>
-        <label className="field full">
-          <span>兜底值（JSON）</span>
-          <input
-            value={value}
-            placeholder={'例如 64 或 "未知"'}
-            onChange={(event) => setValue(event.target.value)}
-          />
-        </label>
+      <p className="binding-help">查询字段缺失或为 null 时用于展示，文本值用双引号包裹</p>
+      <form className="designer-table-form" onSubmit={save}>
+        <table className="designer-table" aria-label="字段兜底值表">
+          <thead>
+            <tr>
+              <th scope="col">字段路径</th>
+              <th scope="col">值</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(fallbacks).map(([field, fallback]) => {
+              if (editing === field) return editRow();
+              const startEditing = () => {
+                setAdding(false);
+                setEditing(field);
+                setPath(field);
+                setValue(JSON.stringify(fallback));
+                setError("");
+              };
+              return (
+                <tr key={`field:${field}`}>
+                  <td>
+                    <button
+                      type="button"
+                      className="designer-table-edit"
+                      title={field}
+                      aria-label={`编辑兜底字段 ${field}`}
+                      onClick={startEditing}
+                    >
+                      {field}
+                    </button>
+                  </td>
+                  <td>
+                    <div className="designer-table-cell">
+                      <button
+                        type="button"
+                        className="designer-table-edit"
+                        title={JSON.stringify(fallback)}
+                        aria-label={`编辑兜底值 ${field}`}
+                        onClick={startEditing}
+                      >
+                        {JSON.stringify(fallback)}
+                      </button>
+                      <button
+                        type="button"
+                        className="tool-button designer-table-delete"
+                        aria-label={`删除兜底值 ${field}`}
+                        title="删除兜底值"
+                        onClick={() => {
+                          const next = { ...fallbacks };
+                          delete next[field];
+                          commit({
+                            ...template,
+                            fieldFallbacks: Object.keys(next).length ? next : undefined,
+                          });
+                        }}
+                      >
+                        <Icon name="delete-bin-6-line" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+            {adding && editRow()}
+            {!adding && editing === undefined && (
+              <tr>
+                <td colSpan={2}>
+                  <button
+                    type="button"
+                    className="designer-table-add"
+                    onClick={() => {
+                      setError("");
+                      setAdding(true);
+                    }}
+                  >
+                    <Icon name="add-line" /> 添加兜底值
+                  </button>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
         {error && (
-          <p className="mock-error col-span-2" role="alert">
+          <p className="mock-error" role="alert">
             {error}
           </p>
         )}
-        <div className="mock-foot col-span-2">
-          {editing !== undefined && (
-            <button type="button" onClick={reset}>
-              取消
-            </button>
-          )}
-          <button type="submit">{editing === undefined ? "添加兜底值" : "更新兜底值"}</button>
-        </div>
       </form>
     </section>
   );

@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -35,15 +36,15 @@ try {
   const cancel = () =>
     page.getByRole("button", { name: "取消框架（Ctrl/⌘+Shift+F）", exact: true });
   const exported = async () => {
-    // Inspect the JSON produced by the real export button without changing Chrome download settings.
+    // Inspect the archive produced by the real export button without changing Chrome download settings.
     await page.evaluate(() => {
       window.unframeExport = null;
       if (window.captureUnframeExport) return;
       window.captureUnframeExport = true;
       const make = URL.createObjectURL;
       URL.createObjectURL = function (blob) {
-        if (blob.type === "application/json")
-          blob.text().then((text) => (window.unframeExport = text));
+        if (blob.type === "application/zip")
+          blob.arrayBuffer().then((bytes) => (window.unframeExport = Array.from(new Uint8Array(bytes))));
         return make.call(this, blob);
       };
       const click = HTMLAnchorElement.prototype.click;
@@ -54,7 +55,7 @@ try {
     });
     await page.getByRole("button", { name: "导出模板", exact: true }).click();
     await page.waitForFunction(() => window.unframeExport !== null);
-    return JSON.parse(await page.evaluate(() => window.unframeExport));
+    return JSON.parse(await unpackTemplate(Uint8Array.from(await page.evaluate(() => window.unframeExport))));
   };
   const load = async (template) => {
     await input("导入模板文件").setInputFiles({
@@ -148,8 +149,8 @@ try {
   passed.push("适应画板居中，滚轮渐进缩放并保持指针锚点");
   await edit("X", "12.345");
   await edit("Y", "-7.235");
-  await expect(input("X")).toHaveValue("12.35");
-  await expect(input("Y")).toHaveValue("-7.24");
+  await expect(input("X")).toHaveValue("12");
+  await expect(input("Y")).toHaveValue("-7");
   await page.getByRole("radio", { name: "定位", exact: true }).locator("..").click();
   await expect(input("X")).toHaveCount(0);
   const bBox = await input("Bottom").boundingBox();
@@ -159,20 +160,34 @@ try {
   await edit("Left", "10.255%");
   await edit("Top", "18.555px");
   let node = (await exported()).root.children[0].children[0];
-  assert.equal(node.left, "10.26%");
-  assert.equal(node.top, "18.56px");
+  assert.equal(node.left, "10%");
+  assert.equal(node.top, "19px");
   await page.getByRole("radio", { name: "坐标", exact: true }).locator("..").click();
   node = (await exported()).root.children[0].children[0];
-  assert.equal(node.x, 18.06);
-  assert.equal(node.y, 18.56);
+  assert.equal(node.x, 17.6);
+  assert.equal(node.y, 19);
   assert.equal(node.left, undefined);
-  passed.push("坐标与定位切换保留位置，百分比扣减父框架 padding，输入四舍五入两位");
+  passed.push("坐标与定位切换保留位置，百分比扣减父框架 padding，输入四舍五入为整数");
+  const appearance = page.locator(".property-section").filter({
+    has: page.getByRole("heading", { name: "外观", exact: true }),
+  });
+  const corners = appearance.locator(".corner-inputs");
+  await expect(corners).toBeVisible();
+  await expect(appearance.locator(":scope > :last-child")).toHaveClass("corner-inputs");
+  const [all, tl, tr, bl, br] = await Promise.all(
+    ["圆角", "左上圆角", "右上圆角", "左下圆角", "右下圆角"].map((name) =>
+      corners.getByLabel(name, { exact: true }).boundingBox(),
+    ),
+  );
+  assert.ok(all.y < tl.y && tl.y === tr.y && tl.y < bl.y && bl.y === br.y);
+  assert.ok(all.x === tl.x && tl.x === bl.x && tr.x === br.x && tl.x < tr.x);
+  assert.ok(Math.abs(all.x + all.width - tr.x - tr.width) < 1);
   await edit("左上圆角", "40.555");
   await edit("右上圆角", "0");
   await edit("左下圆角", "10.225");
   await edit("右下圆角", "24.999");
   node = (await exported()).root.children[0].children[0];
-  assert.deepEqual(node.borderRadius, [40.56, 0, 25, 10.23]);
+  assert.deepEqual(node.borderRadius, [41, 0, 25, 10]);
   await layer("画板").click();
   const pixel = async (x, y) =>
     page
@@ -192,10 +207,10 @@ try {
   assert.deepEqual(await pixel(168.06, 72.56), [255, 0, 0]);
   assert.deepEqual(await pixel(168.06, 128.56), [238, 238, 238]);
   await layer("红色节点").click();
-  await edit("统一圆角", "8.888");
+  await edit("圆角", "8.888");
   assert.deepEqual(
     (await exported()).root.children[0].children[0].borderRadius,
-    [8.89, 8.89, 8.89, 8.89],
+    [9, 9, 9, 9],
   );
   passed.push("四角圆角独立渲染与统一设置，导出保留顺时针四角数组");
   const saved = await exported();

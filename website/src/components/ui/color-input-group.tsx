@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 
+const hueStops = Array.from({ length: 12 }, (_, index) => index * 30);
+
 function hslHex(h: number, s: number, l: number) {
   const a = s * Math.min(l, 1 - l);
   const channel = (n: number) => {
@@ -29,6 +31,8 @@ export function ColorInputGroup({
   color,
   error,
   onChange,
+  onEditStart,
+  onEditEnd,
   validate,
 }: {
   label: string;
@@ -36,12 +40,15 @@ export function ColorInputGroup({
   color: string;
   error?: string;
   onChange: (value: string) => void;
+  onEditStart: () => void;
+  onEditEnd: () => void;
   validate: (value: string) => boolean;
 }) {
   const [draft, setDraft] = useState(value);
   const [open, setOpen] = useState(false);
   const [hue, setHue] = useState(() => rgbHue(color));
   const ref = useRef<HTMLDivElement>(null);
+  const draggingHue = useRef(false);
   const mode = value.startsWith("${") ? "binding" : value.startsWith("$") ? "constant" : "fixed";
   useEffect(() => setDraft(value), [value]);
   useEffect(() => {
@@ -57,9 +64,23 @@ export function ColorInputGroup({
     return () => {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", escape);
+      if (draggingHue.current) {
+        draggingHue.current = false;
+        onEditEnd();
+      }
     };
-  }, [open]);
+  }, [open, onEditEnd]);
   const withAlpha = (hex: string) => (color.length === 9 ? hex + color.slice(7) : hex);
+  function chooseHue(next: number) {
+    setHue(next);
+    const nextColor = withAlpha(hslHex(next, 1, 0.5));
+    if (nextColor !== value) onChange(nextColor);
+  }
+  function chooseHueAt(target: HTMLDivElement, clientX: number) {
+    const { left, width } = target.getBoundingClientRect();
+    const degrees = Math.floor(((clientX - left) / width) * 360);
+    chooseHue(Math.max(0, Math.min(359, degrees)));
+  }
   const commit = () => {
     if (validate(draft)) {
       if (draft !== value) onChange(draft);
@@ -171,18 +192,43 @@ export function ColorInputGroup({
                   );
                 }}
               />
-              <input
+              <div
+                className="color-spectrum"
+                role="group"
                 aria-label={`${label}色相`}
-                type="range"
-                min={0}
-                max={359}
-                value={hue}
-                onChange={(event) => {
-                  const next = Number(event.target.value);
-                  setHue(next);
-                  onChange(withAlpha(hslHex(next, 1, 0.5)));
+                onPointerDown={(event) => {
+                  if (event.button !== 0 || draggingHue.current) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  draggingHue.current = true;
+                  onEditStart();
+                  chooseHueAt(event.currentTarget, event.clientX);
                 }}
-              />
+                onPointerMove={(event) => {
+                  if (event.currentTarget.hasPointerCapture(event.pointerId))
+                    chooseHueAt(event.currentTarget, event.clientX);
+                }}
+                onLostPointerCapture={() => {
+                  if (!draggingHue.current) return;
+                  draggingHue.current = false;
+                  onEditEnd();
+                }}
+              >
+                {hueStops.map((start) => (
+                  <button
+                    key={start}
+                    type="button"
+                    aria-label={`色相 ${start}°`}
+                    onClick={(event) => {
+                      if (event.detail === 0) chooseHue(start);
+                    }}
+                  />
+                ))}
+                <span
+                  className="color-spectrum-marker"
+                  aria-hidden="true"
+                  style={{ left: `${(hue / 360) * 100}%` }}
+                />
+              </div>
               <label className="color-alpha">
                 透明度
                 <input

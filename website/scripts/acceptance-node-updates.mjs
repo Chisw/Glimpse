@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -17,7 +18,7 @@ const exported = async (page) => {
   const waiting = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出模板", exact: true }).click();
   const download = await waiting;
-  return JSON.parse(await readFile(await download.path(), "utf8"));
+  return JSON.parse(await unpackTemplate(await readFile(await download.path())));
 };
 try {
   const home = await open("/");
@@ -80,7 +81,7 @@ try {
   const raw =
     "https://example.com/search?word=${quote.key}&count=${quote.count}&enabled=${quote.enabled}";
   await designer.getByLabel("URL", { exact: true }).fill(raw);
-  await designer.getByRole("tab", { name: "数据", exact: true }).click();
+  await designer.getByRole("tab", { name: "字段", exact: true }).click();
   const mock = designer.getByRole("textbox", { name: "模拟查询数据 JSON" });
   await mock.fill(JSON.stringify({ quote: { key: "风 & 雨", count: 0, enabled: false } }, null, 2));
   const urlPreview = designer.getByLabel("当前链接预览", { exact: true });

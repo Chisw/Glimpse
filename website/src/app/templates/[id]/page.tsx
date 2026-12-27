@@ -46,14 +46,14 @@ export default async function Detail({ params }: { params: Promise<{ id: string 
               在设计器中打开 <Icon name="arrow-right-up-line" />
             </Link>
             <a
-              href={`/templates-data/${id}.json`}
-              download={`${id}.json`}
+              href={`/templates-data/${id}.glimpse`}
+              download={`${id}.glimpse`}
               className="button button-light"
             >
-              <Icon name="download-2-line" /> 下载模板 JSON
+              <Icon name="download-2-line" /> 下载模板
             </a>
             <p className="detail-note">
-              这是 Web 设计器示例模板；当前 Android demo 尚未接入模板导入引擎
+              此模板可导入 Web 设计器和 Android 客户端
             </p>
           </div>
         </div>

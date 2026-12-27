@@ -1,4 +1,6 @@
 import type { WidgetNode } from "./model";
+import { truncatesText, wrapsText } from "./node-types";
+import { paddingValues } from "./padding";
 
 export type TextLine = { text: string; x: number; y: number; width: number; indent: number };
 export type TextLayout = {
@@ -78,21 +80,21 @@ export function layoutText(
   node: WidgetNode,
   measureText: (text: string) => number,
 ): TextLayout {
-  const padding = node.padding ?? 0;
+  const { top: paddingTop, right, bottom, left } = paddingValues(node);
   const width = Math.max(
     0,
-    Math.min(Number(node.width), node.maxWidth ?? Number(node.width)) - padding * 2,
+    Math.min(Number(node.width), node.maxWidth ?? Number(node.width)) - left - right,
   );
-  const height = Math.max(
-    0,
-    Math.min(Number(node.height), node.maxHeight ?? Number(node.height)) - padding * 2,
-  );
+  const truncate = truncatesText(node);
+  const boxHeight = Number(node.height);
+  const heightLimit = truncate ? (node.maxHeight ?? boxHeight) : boxHeight;
+  const height = Math.max(0, Math.min(boxHeight, heightLimit) - paddingTop - bottom);
   const lineHeight = (node.fontSize ?? 14) * (node.lineHeight ?? 1.35);
   const mode = node.whiteSpace ?? "pre-wrap";
   const preserve = mode === "pre" || mode === "pre-wrap";
-  const wrap = mode !== "nowrap" && mode !== "pre";
+  const wrap = wrapsText(node);
   const normalized = normalizeWhitespace(content, mode);
-  if (!normalized || width <= 0 || height <= 0)
+  if (!normalized || (truncate && (width <= 0 || height <= 0)))
     return { lines: [], totalLines: 0, lineHeight, width, height, truncated: false };
   const measured = new Map<string, number>();
   const measure = (text: string) => {
@@ -122,10 +124,12 @@ export function layoutText(
     }
     emit();
   }
-  const visible = raw.slice(
-    0,
-    Math.min(node.maxLines ?? Infinity, Math.max(1, Math.floor(height / lineHeight))),
-  );
+  const visible = truncate
+    ? raw.slice(
+        0,
+        Math.min(node.maxLines ?? Infinity, Math.max(1, Math.floor(height / lineHeight))),
+      )
+    : raw;
   const cropped = visible.length < raw.length;
   const blockHeight = visible.length * lineHeight;
   const vertical = node.verticalAlign ?? (node.kind === "Control" ? "middle" : "top");
@@ -138,7 +142,7 @@ export function layoutText(
   let truncated = cropped;
   const lines = visible.map((line, index) => {
     const available = Math.max(0, width - line.indent);
-    const overflowing = measure(line.text) > available;
+    const overflowing = truncate && measure(line.text) > available;
     truncated ||= overflowing;
     const needsEllipsis = overflowing || (cropped && index === visible.length - 1);
     const text = needsEllipsis ? ellipsize(line.text, available, measure) : line.text;

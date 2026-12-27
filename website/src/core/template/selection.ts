@@ -94,13 +94,9 @@ export function frameNodes(root: WidgetNode, ids: string[], scroll: Record<strin
     y = Math.min(...points.map((p) => p.y));
   const width = Math.max(1, Math.max(...points.map((p) => p.x)) - x),
     height = Math.max(1, Math.max(...points.map((p) => p.y)) - y);
+  const content = contentBox(ancestor.node);
   const frame = {
-    ...createNode(
-      "Frame",
-      x - contentBox(ancestor.node).padding,
-      y - contentBox(ancestor.node).padding,
-    ),
-    name: "框架",
+    ...createNode("Frame", x - content.x, y - content.y),
     width,
     height,
     backgroundColor: undefined,
@@ -152,7 +148,12 @@ export function frameNodes(root: WidgetNode, ids: string[], scroll: Record<strin
 
 export function unframeNodes(root: WidgetNode, ids: string[], scroll: Record<string, Point> = {}) {
   const selected = topSelection(root, ids);
-  const targets = new Set(selected.filter((id) => findNode(root, id)?.kind === "Frame"));
+  const targets = new Set(
+    selected.filter((id) => {
+      const node = findNode(root, id);
+      return node?.kind === "Frame" && !node.repeat;
+    }),
+  );
   if (!targets.size) return undefined;
   const entries = new Map(layoutEntries(root, scroll).map((entry) => [entry.node.id, entry]));
   const replacements = new Map<string, string[]>();

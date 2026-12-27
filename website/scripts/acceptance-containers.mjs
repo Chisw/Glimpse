@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -14,7 +15,7 @@ async function fill(label, value) {
 async function exported() {
   const wait = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出模板", exact: true }).click();
-  return JSON.parse(await readFile(await (await wait).path(), "utf8"));
+  return JSON.parse(await unpackTemplate(await readFile(await (await wait).path())));
 }
 const shape = (id, x, y, width, height, backgroundColor) => ({
   id,
@@ -158,10 +159,10 @@ try {
   await expect.poll(() => pixel(100, 120)).toEqual([255, 0, 0]);
   await select("inner");
   await expect(input("高度")).toHaveValue("50%");
-  await input("框架溢出").selectOption("hidden");
+  await input("溢出处理").selectOption("hidden");
   await expect.poll(() => pixel(100, 120)).toEqual([204, 204, 204]);
-  await input("框架溢出").selectOption("scroll");
-  await expect(input("框架溢出")).toHaveValue("scroll");
+  await input("溢出处理").selectOption("scroll");
+  await expect(input("溢出处理")).toHaveValue("scroll");
   passed.push("容器独立尺寸、auto 实际滚动、hidden 裁剪、scroll 配置");
   const anchored = root([
     { ...shape("anchored", 0, 0, "10%", "10%", "#112233"), positionMode: "position", right: "10%", bottom: "10%" },

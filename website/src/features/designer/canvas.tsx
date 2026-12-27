@@ -15,17 +15,18 @@ import {
 } from "react-konva";
 import type Konva from "konva";
 import {
+  canScrollContainer,
+  clipsChildren,
   contentExtent,
   marqueeSelection,
   marqueeBounds,
   type Marquee,
-  resolveLayout,
   scrollPosition,
   topSelection,
   type Point,
 } from "@/core/template/layout";
-import { nodeContent, resolvePath, type ResolvedNode as WidgetNode } from "@/core/template/model";
-import { applyVisibility } from "@/core/template/field-rules";
+import { nodeContent, resolvePath, type Data } from "@/core/template/model";
+import { resolveRenderTree, type RenderNode as WidgetNode } from "@/core/template/repeat";
 import { resolveNodeColors } from "@/core/template/colors";
 import { RoundedRect } from "./rounded-rect";
 import { BasicShape } from "./basic-shape";
@@ -42,7 +43,7 @@ function safeImage(src: string): boolean {
   return /^(https?:\/\/|data:image\/(png|jpeg|webp);base64,|\/(?!\/))/.test(src);
 }
 function Picture({ node }: { node: WidgetNode }) {
-  const data = useDesigner((s) => s.data);
+  const data = node.bindingData;
   const fallbacks = useDesigner((s) => s.template.fieldFallbacks);
   const [image, setImage] = useState<HTMLImageElement>();
   const src =
@@ -111,10 +112,10 @@ function NodeView({
   locked = false,
 }: {
   node: WidgetNode;
-  onAction: (node: WidgetNode) => void;
+  onAction: (node: WidgetNode, data: Data) => void;
   locked?: boolean;
 }) {
-  const data = useDesigner((s) => s.data);
+  const data = node.bindingData;
   const fallbacks = useDesigner((s) => s.template.fieldFallbacks);
   const constants = useDesigner((s) => s.template.root.constants);
   node = resolveNodeColors(node, data, fallbacks);
@@ -126,9 +127,10 @@ function NodeView({
   const setScroll = useDesigner((s) => s.setScroll);
   const drag = useRef<{ start: Point }>(undefined);
   const extent = contentExtent(node);
-  const scroll = scrollPosition(node, scrollOffsets[node.id]);
+  const scrollKey = preview && node.instanceKey ? node.instanceKey : node.id;
+  const scroll = scrollPosition(node, scrollOffsets[scrollKey]);
   const select = useDesigner((s) => s.select);
-  const container = ["Panel", "Frame"].includes(node.kind);
+  const scrollable = canScrollContainer(node);
   const content = nodeContent(node, data, constants, fallbacks);
   const value =
     node.binding && isProgressNode(node)
@@ -139,7 +141,7 @@ function NodeView({
   const ratio = Math.max(0, Math.min(1, (Number.isFinite(value) ? value : 0) / (node.max || 100)));
   return (
     <KonvaGroup
-      id={node.id}
+      id={scrollKey}
       name="widget-node"
       x={(node.kind === "Panel" ? 0 : node.x) + node.width / 2}
       y={(node.kind === "Panel" ? 0 : node.y) + node.height / 2}
@@ -155,13 +157,13 @@ function NodeView({
         e.cancelBubble = true;
         if (toolMode === "hand") return;
         if (node.kind === "Panel" && !preview) return;
-        if (preview) onAction(node);
+        if (preview) onAction(node, data);
         else select(node.id, !!(e.evt.shiftKey || e.evt.ctrlKey || e.evt.metaKey));
       }}
       onTap={(e) => {
         e.cancelBubble = true;
         if (toolMode === "hand") return;
-        if (node.kind !== "Panel" || preview) preview ? onAction(node) : select(node.id);
+        if (node.kind !== "Panel" || preview) preview ? onAction(node, data) : select(node.id);
       }}
       onDragStart={(e) => {
         if (e.target.id() !== node.id) return;
@@ -180,7 +182,7 @@ function NodeView({
         e.cancelBubble = true;
       }}
       onWheel={(e) => {
-        if (!container || node.overflow === "hidden" || !node.overflow) return;
+        if (!scrollable) return;
         const dx = e.evt.shiftKey ? e.evt.deltaY : e.evt.deltaX,
           dy = e.evt.shiftKey ? 0 : e.evt.deltaY;
         const next = {
@@ -190,7 +192,7 @@ function NodeView({
         if (next.x !== scroll.x || next.y !== scroll.y) {
           e.evt.preventDefault();
           e.cancelBubble = true;
-          setScroll(node.id, next);
+          setScroll(scrollKey, next);
         }
       }}
       onDragEnd={(e) => {
@@ -279,28 +281,37 @@ function NodeView({
           />
         ))}
       <KonvaGroup
-        clipFunc={(context) => {
-          context.beginPath();
-          context.roundRect(
-            0,
-            0,
-            node.width,
-            node.height,
-            fittedRadii(node.borderRadius, node.width, node.height),
-          );
-          context.closePath();
-        }}
+        clipFunc={
+          clipsChildren(node)
+            ? (context) => {
+                context.beginPath();
+                context.roundRect(
+                  0,
+                  0,
+                  node.width,
+                  node.height,
+                  fittedRadii(node.borderRadius, node.width, node.height),
+                );
+                context.closePath();
+              }
+            : undefined
+        }
       >
         <KonvaGroup x={-scroll.x} y={-scroll.y}>
           {node.children
             ?.slice()
             .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0))
             .map((child) => (
-              <NodeView key={child.id} node={child} onAction={onAction} locked={editingLocked} />
+              <NodeView
+                key={child.instanceKey ?? JSON.stringify([child.id])}
+                node={child}
+                onAction={onAction}
+                locked={editingLocked}
+              />
             ))}
         </KonvaGroup>
       </KonvaGroup>
-      {container && node.overflow !== "hidden" && node.overflow && (
+      {scrollable && (
         <>
           {(node.overflow === "scroll" || extent.height > node.height) && (
             <Rect
@@ -332,16 +343,16 @@ function NodeView({
     </KonvaGroup>
   );
 }
-export default function Canvas({ onAction }: { onAction: (node: WidgetNode) => void }) {
+export default function Canvas({ onAction }: { onAction: (node: WidgetNode, data: Data) => void }) {
   const template = useDesigner((s) => s.template);
   const selectedIds = useDesigner((s) => s.selectedIds);
   const scrollOffsets = useDesigner((s) => s.scrollOffsets);
   const data = useDesigner((s) => s.data);
-  const root = resolveLayout(applyVisibility(template.root, data));
   const selectionStart = useRef<Point>(undefined);
   const [marquee, setMarquee] = useState<Marquee>();
   const zoom = useDesigner((s) => s.zoom);
   const preview = useDesigner((s) => s.preview);
+  const root = resolveRenderTree(template.root, data, !preview);
   const toolMode = useDesigner((s) => s.toolMode);
   const transformer = useRef<Konva.Transformer>(null);
   const stage = useRef<Konva.Stage>(null);
@@ -397,10 +408,11 @@ export default function Canvas({ onAction }: { onAction: (node: WidgetNode) => v
       if (box.width > 2 && box.height > 2)
         state.selectMany(
           marqueeSelection(
-            applyVisibility(state.template.root, state.data),
+            state.template.root,
             box,
             state.scrollOffsets,
             box.mode,
+            resolveRenderTree(state.template.root, state.data, true),
           ),
           event.shiftKey || event.ctrlKey || event.metaKey,
         );

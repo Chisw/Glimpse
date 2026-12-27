@@ -1,9 +1,9 @@
 import type { BoxShadow, WidgetNode } from "./model";
 
+export const defaultBorderWidth = 1;
+
 export function borderWidth(node: WidgetNode): number {
-  return node.borderStyle === "none"
-    ? 0
-    : Math.max(0, Math.min(node.borderWidth ?? 0, Number(node.width) / 2, Number(node.height) / 2));
+  return Math.max(0, Math.min(node.borderWidth ?? 0, Number(node.width) / 2, Number(node.height) / 2));
 }
 export function borderDash(style: WidgetNode["borderStyle"], width: number): number[] {
   if (style === "dashed") return [width * 3, width * 2];

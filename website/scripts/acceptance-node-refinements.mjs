@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
@@ -37,7 +38,7 @@ async function fill(name, value) {
 async function exported() {
   const wait = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出模板", exact: true }).click();
-  return JSON.parse(await readFile(await (await wait).path(), "utf8"));
+  return JSON.parse(await unpackTemplate(await readFile(await (await wait).path())));
 }
 async function load(template) {
   await input("导入模板文件").setInputFiles({
@@ -102,7 +103,7 @@ try {
     schemaVersion: 1,
     id: "refinements",
     name: "节点细节验收",
-    mockData: { quote: { title: "测试模拟数据" } },
+    fields: { quote: { title: "测试模拟数据" } },
     root: {
       id: "root",
       kind: "Panel",
@@ -155,15 +156,15 @@ try {
   await load(template);
   await expect(page.locator(".layer-row")).toHaveCount(4);
   await tab("数据").click();
-  assert.deepEqual(JSON.parse(await input("模拟查询数据 JSON").inputValue()), template.mockData);
+  assert.deepEqual(JSON.parse(await input("模拟查询数据 JSON").inputValue()), template.fields);
   await input("模拟查询数据 JSON").fill(
     JSON.stringify({ quote: { title: "随模板导出", count: 0, enabled: false } }),
   );
   const output = await exported();
-  assert.equal(output.mockData.quote.title, "随模板导出");
+  assert.equal(output.fields.quote.title, "随模板导出");
   assert.equal(output.root.constants.primary.value, "#ff0000");
   await load({ ...output, name: "导出再导入验收" });
-  assert.deepEqual(JSON.parse(await input("模拟查询数据 JSON").inputValue()), output.mockData);
+  assert.deepEqual(JSON.parse(await input("模拟查询数据 JSON").inputValue()), output.fields);
   await input("模拟查询数据 JSON").fill("{");
   let downloads = 0;
   const onDownload = () => downloads++;
@@ -172,7 +173,7 @@ try {
   await page.waitForTimeout(200);
   assert.equal(downloads, 0);
   page.off("download", onDownload);
-  await input("模拟查询数据 JSON").fill(JSON.stringify(output.mockData));
+  await input("模拟查询数据 JSON").fill(JSON.stringify(output.fields));
   await tab("设计").click();
   await layer("画板").click();
   await expect.poll(() => pixel(10, 50)).toEqual([255, 255, 255]);
@@ -287,7 +288,7 @@ try {
   await page.goto("http://localhost:3000/designer");
   await page.locator("canvas").first().waitFor();
   const restored = await exported();
-  assert.deepEqual(restored.mockData, good.mockData);
+  assert.deepEqual(restored.fields, good.fields);
   assert.deepEqual(restored.root.children.at(-1).svg, icon.svg);
   passed.push("SVG 图标导入、基本几何转换、固定/常量换色、像素预览、导出重导入与刷新恢复");
   passed.push("SVG 脚本、外部资源和样式表导入被拒绝且保留原图标");

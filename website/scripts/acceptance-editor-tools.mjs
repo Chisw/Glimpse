@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -57,15 +58,15 @@ try {
   const cancel = () =>
     page.getByRole("button", { name: "取消框架（Ctrl/⌘+Shift+F）", exact: true });
   const exported = async () => {
-    // Inspect the JSON produced by the real export button without changing Chrome download settings.
+    // Inspect the archive produced by the real export button without changing Chrome download settings.
     await page.evaluate(() => {
       window.unframeExport = null;
       if (window.captureUnframeExport) return;
       window.captureUnframeExport = true;
       const make = URL.createObjectURL;
       URL.createObjectURL = function (blob) {
-        if (blob.type === "application/json")
-          blob.text().then((text) => (window.unframeExport = text));
+        if (blob.type === "application/zip")
+          blob.arrayBuffer().then((bytes) => (window.unframeExport = Array.from(new Uint8Array(bytes))));
         return make.call(this, blob);
       };
       const click = HTMLAnchorElement.prototype.click;
@@ -76,7 +77,7 @@ try {
     });
     await page.getByRole("button", { name: "导出模板", exact: true }).click();
     await page.waitForFunction(() => window.unframeExport !== null);
-    return JSON.parse(await page.evaluate(() => window.unframeExport));
+    return JSON.parse(await unpackTemplate(Uint8Array.from(await page.evaluate(() => window.unframeExport))));
   };
   const load = async (template) => {
     await input("导入模板文件").setInputFiles({
@@ -96,7 +97,7 @@ try {
     schemaVersion: 1,
     id: "editor",
     name: "编辑能力验收",
-    mockData: { event: { createdAt: "2026-12-31T20:30:05Z" } },
+    fields: { event: { createdAt: "2026-12-31T20:30:05Z" } },
     root: {
       id: "root",
       kind: "Panel",
@@ -310,7 +311,7 @@ try {
     saved.root.children.find((node) => node.id === "date").dateDisplay.timeZone,
     "Asia/Shanghai",
   );
-  await page.getByRole("tab", { name: "数据", exact: true }).click();
+  await page.getByRole("tab", { name: "字段", exact: true }).click();
   await input("模拟查询数据 JSON").fill(JSON.stringify({ event: { createdAt: 0 } }));
   await page.getByRole("tab", { name: "设计", exact: true }).click();
   await input("日期输入类型").selectOption("seconds");

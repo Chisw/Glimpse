@@ -1,3 +1,4 @@
+import { unpackTemplate } from "../src/core/template/template-package.ts";
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -18,7 +19,7 @@ async function exported() {
   const pending = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出模板", exact: true }).click();
   const file = await pending;
-  return JSON.parse(await readFile(await file.path(), "utf8"));
+  return JSON.parse(await unpackTemplate(await readFile(await file.path())));
 }
 async function ink() {
   await page.waitForTimeout(60);
@@ -70,14 +71,14 @@ try {
     ["字号", 20],
   ])
     await fill(label, value);
-  await fill("背景颜色", "#ffffff");
-  await page.getByLabel("背景颜色", { exact: true }).press("Tab");
+  await fill("背景色", "#ffffff");
+  await page.getByLabel("背景色", { exact: true }).press("Tab");
   await fill("文字颜色", "#000000");
   await page.getByLabel("文字颜色", { exact: true }).press("Tab");
   await fill("文本内容", "A\nB\nC");
-  await fill("行高（倍）", 1);
+  await fill("行高（%）", 100);
   const compact = await ink();
-  await fill("行高（倍）", 2);
+  await fill("行高（%）", 200);
   const loose = await ink();
   assert.equal(compact.bands.length, 3);
   assert.equal(loose.bands.length, 3);
@@ -118,7 +119,7 @@ try {
   passed.push("下划线与删除线在 Canvas 真实绘制");
 
   await choose("文本装饰", "none");
-  await fill("行高（倍）", 1.5);
+  await fill("行高（%）", 150);
   await fill("文本内容", "A  B\nC");
   for (const mode of ["normal", "nowrap", "pre", "pre-wrap", "pre-line"]) {
     await choose("空白处理", mode);
@@ -152,7 +153,7 @@ try {
   await fill("宽度", 240);
   await fill("文本内容", "当前排版示例\nSecond paragraph 👩‍👩‍👧‍👦");
   for (const [label, value] of [
-    ["行高（倍）", 1.8],
+    ["行高（%）", 180],
     ["字间距（px）", 2],
     ["词间距（px）", 8],
     ["首行缩进（px）", 24],
@@ -174,7 +175,7 @@ try {
   await page.goto("http://localhost:3000/designer");
   await page.locator("canvas").first().waitFor();
   await page.locator(".layer-row").filter({ hasText: "Text" }).click();
-  assert.equal(await page.getByLabel("行高（倍）", { exact: true }).inputValue(), "1.8");
+  assert.equal(await page.getByLabel("行高（%）", { exact: true }).inputValue(), "180");
   assert.equal(await page.getByLabel("首行缩进（px）", { exact: true }).inputValue(), "24");
   await fill("首行缩进（px）", 36);
   await page.getByRole("button", { name: "撤销", exact: true }).click();

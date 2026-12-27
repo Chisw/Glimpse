@@ -1,15 +1,17 @@
 "use client";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Icon } from "@/components/icon";
 type Option = { value: string; label: string; icon?: string };
 export function IconRadioGroup({
   label,
+  labelAside,
   value,
   options,
   onChange,
   showLabels = false,
 }: {
   label: string;
+  labelAside?: ReactNode;
   value: string;
   options: Option[];
   onChange: (value: string) => void;
@@ -18,7 +20,10 @@ export function IconRadioGroup({
   const name = useId();
   return (
     <div className="field" data-no-node-nudge>
-      <span>{label}</span>
+      <span className={labelAside ? "field-label-with-hint" : undefined}>
+        {label}
+        {labelAside}
+      </span>
       <div
         className={`icon-radio-group ${showLabels ? "with-labels" : ""}`}
         role="radiogroup"

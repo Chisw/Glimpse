@@ -1,4 +1,5 @@
 import type { Template, WidgetNode, Data } from "./model";
+import { defaultNodeName } from "./node-types";
 const text = (
   id: string,
   x: number,
@@ -10,7 +11,7 @@ const text = (
 ): WidgetNode => ({
   id,
   kind: "Text",
-  name: content.slice(0, 18),
+  name: defaultNodeName({ kind: "Text" }),
   x,
   y,
   width: 312,
@@ -23,7 +24,7 @@ const text = (
 const root = (backgroundColor: string, children: WidgetNode[]): Template["root"] => ({
   id: "panel",
   kind: "Panel",
-  name: "画板",
+  name: defaultNodeName({ kind: "Panel" }),
   x: 0,
   y: 0,
   width: 360,
@@ -44,7 +45,8 @@ export type CatalogItem = {
 export const defaultData: Data = {
   quote: {
     word: "Serendipity",
-    pronunciation: "/ˌser.ənˈdɪp.ə.ti/ · noun",
+    pronunciation: "/ˌser.ənˈdɪp.ə.ti/",
+    partOfSpeech: "noun",
     meaning: "不期而遇的美好",
     description: "Finding something beautiful when you weren’t looking for it",
   },
@@ -60,6 +62,7 @@ export const catalog: CatalogItem[] = [
     color: "#efebf5",
     template: {
       schemaVersion: 1,
+      fields: defaultData,
       id: "daily-word",
       name: "每日一词",
       root: root("#29263d", [
@@ -69,7 +72,11 @@ export const catalog: CatalogItem[] = [
           fontFamily: ["Georgia", "serif"],
           height: 52,
         }),
-        text("pronunciation", 24, 120, "", 11, "#bdb5cc", { binding: "quote.pronunciation" }),
+        text("pronunciation", 24, 120, "", 11, "#bdb5cc", {
+          textMode: "dynamic",
+          parseTextTemplate: true,
+          textTemplate: "${quote.pronunciation} · ${quote.partOfSpeech}",
+        }),
         text("meaning", 24, 154, "", 18, "#f1c88a", { binding: "quote.meaning" }),
         text("example", 24, 190, "", 11, "#d5cfe0", { binding: "quote.description", height: 34 }),
         text("next", 24, 239, "轻触发现下一个  →", 10, "#cbbce9", {
@@ -87,6 +94,7 @@ export const catalog: CatalogItem[] = [
     color: "#f7e9d7",
     template: {
       schemaVersion: 1,
+      fields: defaultData,
       id: "soft-weather",
       name: "此刻天气",
       root: root("#f5e8d5", [
@@ -113,6 +121,7 @@ export const catalog: CatalogItem[] = [
     color: "#f3e7e7",
     template: {
       schemaVersion: 1,
+      fields: defaultData,
       id: "little-quote",
       name: "一句喜欢的话",
       root: root("#f1e4e5", [
@@ -137,6 +146,7 @@ export const catalog: CatalogItem[] = [
     color: "#e5e7f0",
     template: {
       schemaVersion: 1,
+      fields: defaultData,
       id: "weekend",
       name: "周末计划",
       root: root("#e5e7f0", [
@@ -151,7 +161,7 @@ export const catalog: CatalogItem[] = [
           id: "weekend-circle",
           kind: "Control",
           type: "progress",
-          name: "一周进度",
+          name: defaultNodeName({ kind: "Control", type: "progress", shape: "circle" }),
           x: 268,
           y: 75,
           width: 59,
@@ -173,7 +183,13 @@ export const catalog: CatalogItem[] = [
     description: "留白，也是创造的起点",
     icon: "add-line",
     color: "#f0eee8",
-    template: { schemaVersion: 1, id: "blank", name: "未命名模板", root: root("#faf8f3", []) },
+    template: {
+      schemaVersion: 1,
+      fields: defaultData,
+      id: "blank",
+      name: "未命名模板",
+      root: root("#faf8f3", []),
+    },
   },
 ];
 export function getTemplate(id: string): Template {

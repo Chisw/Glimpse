@@ -3,7 +3,7 @@ import { isProgressNode } from "./node-types";
 import { constantReference } from "./constants";
 import { resolvePath, type Data, type WidgetNode } from "./model";
 const literal = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
-const binding = /^\$\{\s*([a-zA-Z_][\w]*(?:\.[\w]+)*)\s*\}$/;
+const binding = /^\$\{\s*(\$root\.[\w]+(?:\.[\w]+)*|[a-zA-Z_][\w]*(?:\.[\w]+)*)\s*\}$/;
 export function isColorValue(value: string): boolean {
   return literal.test(value) || binding.test(value) || constantReference.test(value);
 }

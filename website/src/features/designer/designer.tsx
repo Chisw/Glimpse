@@ -16,7 +16,7 @@ import { defaultData, getTemplate } from "@/core/template/samples";
 import { clampZoom, fittedViewport, zoomAt, type Viewport } from "./viewport";
 import { useDesigner } from "./state";
 import { presetGroups, findPreset, type NodePresetId } from "@/core/template/node-presets";
-import { hasTextContent } from "@/core/template/node-types";
+import { hasTextContent, wrapsText } from "@/core/template/node-types";
 import { nodeInfo } from "./node-registry";
 import { FieldFallbacksPanel } from "./field-fallbacks-panel";
 import { ConstantsPanel } from "./constants-panel";
@@ -53,6 +53,7 @@ function TextTools() {
     for (const node of nodes) root = updateNode(root, node.id, patch(node));
     state.commit({ ...state.template, root: root as typeof state.template.root });
   };
+  const wrapping = nodes.every(wrapsText);
   const decorations = (node: WidgetNode) => (node.textDecoration ?? "none").split(" ");
   const decorationTool = (value: "underline" | "line-through", label: string, icon: string) => {
     const active = nodes.every((node) => decorations(node).includes(value));
@@ -150,6 +151,18 @@ function TextTools() {
       />
       {decorationTool("underline", "下划线", "underline")}
       {decorationTool("line-through", "删除线", "strikethrough")}
+      <Tool
+        icon="text-wrap"
+        label="自动换行"
+        active={wrapping}
+        disabled={preview}
+        onClick={() => {
+          const nextWrap = !wrapping;
+          apply((node) => ({
+            textWrap: wrapsText({ whiteSpace: node.whiteSpace }) === nextWrap ? undefined : nextWrap,
+          }));
+        }}
+      />
       <span className="toolbar-separator" />
     </>
   );
@@ -439,7 +452,10 @@ export default function Designer() {
     return () => window.removeEventListener("keydown", listener);
   }, []);
   const selected = findNode(template.root, selectedId);
-  const hasSelectedFrame = selectedIds.some((id) => findNode(template.root, id)?.kind === "Frame");
+  const canUnframeSelection = selectedIds.some((id) => {
+    const node = findNode(template.root, id);
+    return node?.kind === "Frame" && !node.repeat;
+  });
   const layers = flatten(template.root);
   function fit() {
     if (!surface.current) return;
@@ -454,7 +470,7 @@ export default function Designer() {
     );
   }
   function serializeTemplate() {
-    const exported = parseTemplate({ ...template, mockData: parseMock(mockText) });
+    const exported = parseTemplate({ ...template, fields: parseMock(mockText) });
     return JSON.stringify(exported, null, 2);
   }
 
@@ -480,28 +496,28 @@ export default function Designer() {
     }
   }
 
-  function exportTemplate() {
+  async function exportTemplate() {
     try {
-      const blob = new Blob([serializeTemplate()], { type: "application/json" });
+      const json = serializeTemplate();
+      const { packTemplate, templatePackageExtension } = await import("@/core/template/template-package");
+      const blob = new Blob([await packTemplate(json)], { type: "application/zip" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${template.name || "glimpse-template"}.json`;
+      link.download = `${template.name || "glimpse-template"}${templatePackageExtension}`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      notify("模板 JSON 已导出，包含模拟查询数据和常量");
+      notify("模板包已导出，包含模拟查询数据和常量");
     } catch (error) {
       notify(error instanceof Error ? error.message : "导出失败");
     }
   }
   async function importTemplate(file?: File) {
     if (!file) return;
-    if (file.size > 5000000) {
-      notify("模板文件请控制在 5 MB 内");
-      return;
-    }
     try {
-      const parsed = parseTemplate(JSON.parse(await file.text()));
+      const { unpackTemplate } = await import("@/core/template/template-package");
+      const json = await unpackTemplate(file);
+      const parsed = parseTemplate(JSON.parse(json));
       stopZoom();
       useDesigner.getState().load(parsed);
       notify("模板已导入");
@@ -520,7 +536,7 @@ export default function Designer() {
       });
     }
   }
-  function onAction(node: WidgetNode) {
+  function onAction(node: WidgetNode, actionData: typeof data) {
     if (!node.action) {
       notify("此节点没有配置交互动作");
       return;
@@ -530,7 +546,7 @@ export default function Designer() {
     if (node.action.type === "refresh") notify("模拟刷新：使用当前左侧数据重新预览，未发送请求");
     if (node.action.type === "request") {
       try {
-        const resolved = resolveRequest(node.action, data, template.root.constants);
+        const resolved = resolveRequest(node.action, actionData, template.root.constants);
         notify(
           resolved.unresolved.length
             ? `接口参数未就绪：${resolved.unresolved.join("、")}`
@@ -541,7 +557,7 @@ export default function Designer() {
       }
     }
     if (node.action.type === "url") {
-      const preview = resolveActionUrl(node.action.url, data);
+      const preview = resolveActionUrl(node.action.url, actionData);
       notify(
         preview.unresolved.length
           ? `链接参数未就绪：${preview.unresolved.join("、")}`
@@ -591,99 +607,10 @@ export default function Designer() {
         </div>
       </header>
       <div className="designer-mobile-note">建议在电脑或横屏大尺寸设备上使用设计器</div>
-      <div className="designer-toolbar">
-        <div className="toolbar-group">
-          <Tool
-            icon="arrow-go-back-line"
-            label="撤销"
-            onClick={() => useDesigner.getState().undo()}
-            disabled={!past.length}
-          />
-          <Tool
-            icon="arrow-go-forward-line"
-            label="重做"
-            onClick={() => useDesigner.getState().redo()}
-            disabled={!future.length}
-          />
-          <Tool
-            icon="file-copy-line"
-            label="复制节点（Ctrl/⌘+C）"
-            disabled={preview || selectedIds.every((id) => id === template.root.id)}
-            onClick={() => {
-              if (useDesigner.getState().copySelected()) notify("节点已复制，可在编辑器内粘贴");
-            }}
-          />
-          <Tool
-            icon="clipboard-line"
-            label="粘贴节点（Ctrl/⌘+V）"
-            disabled={preview || !clipboard}
-            onClick={() => {
-              if (useDesigner.getState().pasteSelected()) notify("节点已粘贴");
-              else notify("无法粘贴，请检查目标锁定状态或模板数量、层级限制");
-            }}
-          />
-          <span className="toolbar-separator" />
-          {selectedIds.length > 1 && !preview && (
-            <div className="toolbar-group" aria-label="节点操作">
-              {selectedIds.length > 1 && (
-                <Tool
-                  icon="artboard-2-line"
-                  label="创建框架（Ctrl/⌘+F）"
-                  onClick={() => useDesigner.getState().frameSelected()}
-                />
-              )}
-              {selectedIds.length > 1 && (
-                <>
-                  <span className="toolbar-separator" />
-                  <Tool
-                    icon="align-left"
-                    label="左对齐到首选节点"
-                    onClick={() => useDesigner.getState().alignSelected("left")}
-                  />
-                  <Tool
-                    icon="align-right"
-                    label="右对齐到首选节点"
-                    onClick={() => useDesigner.getState().alignSelected("right")}
-                  />
-                  <Tool
-                    icon="align-top"
-                    label="顶对齐到首选节点"
-                    onClick={() => useDesigner.getState().alignSelected("top")}
-                  />
-                  <Tool
-                    icon="align-bottom"
-                    label="底对齐到首选节点"
-                    onClick={() => useDesigner.getState().alignSelected("bottom")}
-                  />
-                </>
-              )}
-            </div>
-          )}
-          {selectedIds.length > 1 && !preview && <span className="toolbar-separator" />}
-          <TextTools />
-          {hasSelectedFrame && !preview && (
-            <Tool
-              icon="split-cells-horizontal"
-              label="取消框架（Ctrl/⌘+Shift+F）"
-              onClick={() => useDesigner.getState().unframeSelected()}
-            />
-          )}
-          <Tool
-            icon="delete-bin-6-line"
-            label="删除选中节点"
-            onClick={() => useDesigner.getState().deleteSelected()}
-            disabled={
-              selectedId === template.root.id ||
-              preview ||
-              selectedIds.every((id) => nodeFlags(template.root, id).locked)
-            }
-          />
-        </div>
-      </div>
       <input
         ref={fileInput}
         type="file"
-        accept="application/json,.json"
+        accept=".glimpse,.json,application/zip,application/json"
         className="hidden-file"
         aria-label="导入模板文件"
         onChange={(e) => {
@@ -701,7 +628,7 @@ export default function Designer() {
           >
             {[
               { id: "design", label: "设计", icon: "layout-line" },
-              { id: "data", label: "数据", icon: "database-2-line" },
+              { id: "data", label: "字段", icon: "list-unordered" },
               { id: "constants", label: "常量", icon: "braces-line" },
             ].map((tab, index, tabs) => (
               <button
@@ -789,6 +716,7 @@ export default function Designer() {
                     {layers.map(({ node, depth }) => (
                       <div
                         key={node.id}
+                        data-node-id={node.id}
                         className={`layer-row ${selectedIds.includes(node.id) ? "selected" : ""} ${node.hidden ? "is-hidden" : ""} ${layerDrop?.id === node.id ? (layerDrop.after ? "drop-after" : "drop-before") : ""}`}
                         onDragOver={(event) => {
                           const id = layerDrag.current;
@@ -867,9 +795,7 @@ export default function Designer() {
                           <span className="truncate">{node.name || nodeInfo(node).label}</span>
                         </button>
                         <span className="layer-end">
-                          <small>
-                            {selectedIds.length > 1 && selectedId === node.id ? "基准" : node.kind}
-                          </small>
+                          {selectedIds.length > 1 && selectedId === node.id && <small>基准</small>}
                           {node.kind !== "Panel" && (
                             <span className="layer-actions">
                               <button
@@ -927,32 +853,21 @@ export default function Designer() {
             {leftTab === "data" && (
               <section className="mock-panel">
                 <div className="panel-heading">
-                  <h2>模拟查询数据</h2>
+                  <h2>字段</h2>
                 </div>
-                <>
-                  <p className="panel-helper !pb-2">多个查询，一个可编辑的 JSON 对象</p>
-                  <textarea
-                    aria-label="模拟查询数据 JSON"
-                    spellCheck={false}
-                    className="mock-editor"
-                    value={mockText}
-                    onChange={(e) => updateMock(e.target.value)}
-                  />
-                  {mockError && (
-                    <p className="mock-error" role="alert">
-                      JSON 错误：{mockError}；保留上一次有效预览
-                    </p>
-                  )}
-                  <div className="mock-foot">
-                    <span className="data-status">
-                      <Icon name={mockError ? "error-warning-line" : "checkbox-circle-line"} />
-                      {mockError ? "等待修正" : "已应用到画板"}
-                    </span>
-                    <button onClick={() => updateMock(JSON.stringify(defaultData, null, 2))}>
-                      重置数据
-                    </button>
-                  </div>
-                </>
+                <p className="panel-helper !pb-2">编辑 JSON，为绑定字段提供模拟值</p>
+                <textarea
+                  aria-label="模拟查询数据 JSON"
+                  spellCheck={false}
+                  className="mock-editor"
+                  value={mockText}
+                  onChange={(e) => updateMock(e.target.value)}
+                />
+                {mockError && (
+                  <p className="mock-error" role="alert">
+                    JSON 错误：{mockError}；保留上一次有效预览
+                  </p>
+                )}
                 <FieldFallbacksPanel key={template.id} />
               </section>
             )}
@@ -960,6 +875,96 @@ export default function Designer() {
           </div>
         </aside>
         <main className="canvas-workspace" aria-label="模板画板">
+          <div className="designer-toolbar">
+            <div className="toolbar-group">
+              <Tool
+                icon="arrow-go-back-line"
+                label="撤销"
+                onClick={() => useDesigner.getState().undo()}
+                disabled={!past.length}
+              />
+              <Tool
+                icon="arrow-go-forward-line"
+                label="重做"
+                onClick={() => useDesigner.getState().redo()}
+                disabled={!future.length}
+              />
+              <span className="toolbar-separator" />
+              <Tool
+                icon="file-copy-line"
+                label="复制节点（Ctrl/⌘+C）"
+                disabled={preview || selectedIds.every((id) => id === template.root.id)}
+                onClick={() => {
+                  if (useDesigner.getState().copySelected()) notify("节点已复制，可在编辑器内粘贴");
+                }}
+              />
+              <Tool
+                icon="clipboard-line"
+                label="粘贴节点（Ctrl/⌘+V）"
+                disabled={preview || !clipboard}
+                onClick={() => {
+                  if (useDesigner.getState().pasteSelected()) notify("节点已粘贴");
+                  else notify("无法粘贴，请检查目标锁定状态或模板数量、层级限制");
+                }}
+              />
+              <span className="toolbar-separator" />
+              {selectedIds.length > 1 && !preview && (
+                <div className="toolbar-group" aria-label="节点操作">
+                  {selectedIds.length > 1 && (
+                    <Tool
+                      icon="merge-cells-horizontal"
+                      label="创建框架（Ctrl/⌘+F）"
+                      onClick={() => useDesigner.getState().frameSelected()}
+                    />
+                  )}
+                  {selectedIds.length > 1 && (
+                    <>
+                      <span className="toolbar-separator" />
+                      <Tool
+                        icon="align-left"
+                        label="左对齐到首选节点"
+                        onClick={() => useDesigner.getState().alignSelected("left")}
+                      />
+                      <Tool
+                        icon="align-right"
+                        label="右对齐到首选节点"
+                        onClick={() => useDesigner.getState().alignSelected("right")}
+                      />
+                      <Tool
+                        icon="align-top"
+                        label="顶对齐到首选节点"
+                        onClick={() => useDesigner.getState().alignSelected("top")}
+                      />
+                      <Tool
+                        icon="align-bottom"
+                        label="底对齐到首选节点"
+                        onClick={() => useDesigner.getState().alignSelected("bottom")}
+                      />
+                    </>
+                  )}
+                </div>
+              )}
+              {selectedIds.length > 1 && !preview && <span className="toolbar-separator" />}
+              <TextTools />
+              {canUnframeSelection && !preview && (
+                <Tool
+                  icon="split-cells-horizontal"
+                  label="取消框架（Ctrl/⌘+Shift+F）"
+                  onClick={() => useDesigner.getState().unframeSelected()}
+                />
+              )}
+              <Tool
+                icon="delete-bin-6-line"
+                label="删除选中节点"
+                onClick={() => useDesigner.getState().deleteSelected()}
+                disabled={
+                  selectedId === template.root.id ||
+                  preview ||
+                  selectedIds.every((id) => nodeFlags(template.root, id).locked)
+                }
+              />
+            </div>
+          </div>
           <div className="canvas-meta">
             <span className="canvas-title">
               <Icon name="artboard-line" />
@@ -1052,9 +1057,9 @@ export default function Designer() {
               const offset = scrollPosition(container, offsets[container.id]);
               const content = contentBox(container);
               const x =
-                offset.x + Math.max(0, Math.min(content.width - 8, local.x - content.padding));
+                offset.x + Math.max(0, Math.min(content.width - 8, local.x - content.x));
               const y =
-                offset.y + Math.max(0, Math.min(content.height - 8, local.y - content.padding));
+                offset.y + Math.max(0, Math.min(content.height - 8, local.y - content.y));
               useDesigner.getState().add(presetId as NodePresetId, Math.round(x), Math.round(y));
             }}
           >

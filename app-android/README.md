@@ -26,7 +26,7 @@ adb install -r build/glimpse-demo-debug.apk
 
 也可以将 APK 传到手机，允许对应文件管理器安装应用后打开。
 
-1. 从 Web 设计器导出模板 JSON，在 Android 的「模板」页导入并保存
+1. 从 Web 设计器导出 `.glimpse` 模板包，在 Android 的「模板」页导入并保存
 2. 在「数据 → 查询」新建 SQLite 或 HTTP 查询
 3. 在「小组件」页点击「创建小组件」，依次选择模板、选择查询、映射字段、执行预览并保存
 4. 从已保存的小组件菜单选择「添加到桌面」，并在 Launcher 确认

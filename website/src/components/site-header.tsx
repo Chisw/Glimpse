@@ -21,6 +21,13 @@ export function SiteHeader({ active = "" }: { active?: string }) {
           <Link className={active === "templates" ? "active" : ""} href="/templates">
             模板灵感
           </Link>
+          <Link
+            className={active === "sample-data" ? "active" : ""}
+            aria-current={active === "sample-data" ? "page" : undefined}
+            href="/sample-data"
+          >
+            样例数据
+          </Link>
           <Link className={active === "download" ? "active" : ""} href="/download">
             客户端下载
           </Link>
