@@ -1,35 +1,17 @@
 # Widget、模板、节点与数据源模型
 
-本文记录已确认的产品模型，作为产品需求和技术架构的补充。Web 设计器已实现本文注明的节点配置与预览；原生模板引擎、HTTP 数据源执行和多查询 action 执行尚未实现。JSON 示例用于说明结构，最终字段类型和校验规则由后续 Schema 定义。
+本文补充 Widget、模板、节点、查询与数据源的产品模型
 
 ## 1. 核心对象与职责
 
-Glimpse 是通用的、模板驱动和数据驱动的 Widget 平台。固定随机词语卡片只是一个内置示例；随机抽取是该示例的数据策略，不是所有 Widget 的默认行为。
-
-```text
-Widget 实例
-├── Template
-│   └── Node:Panel
-│       └── Node:Frame（可以嵌套）
-│           ├── Node:Text
-│           ├── Node:Img
-│           ├── Node:Control
-│           ├── Node:Svg
-│           └── Node:Shape
-└── Datasource 查询绑定（可以关联多个数据源）
-    ├── sqlite.db query
-    └── HTTP query（支持 headers）
-```
-
 | 对象 | 职责 |
 |---|---|
-| Widget 实例 | 关联模板与多个数据源查询，保存字段绑定、刷新策略和运行状态 |
-| Template | 定义节点树、布局、样式、逻辑字段与 action 的逻辑查询引用；可独立分享复用 |
-| Node | 表达容器、文本、图片、控件及其公共样式和交互 |
-| Datasource | 定义 SQLite 或 HTTP 数据来源；具体查询配置通过 Widget 实例绑定 |
-| 查询结果 | 按逻辑查询名称分开保存，供字段映射和节点绑定读取 |
+| 模板 | 定义节点树、样式、资源、逻辑字段与动作，可独立创作、导入和预览 |
+| SQLite 数据源 | 管理本地数据库、表和列类型，可供多个 SQLite 查询使用 |
+| 查询 | 独立保存可复用的取数定义，SQLite 查询引用数据源，HTTP 查询直接定义请求，查询记录可保存结果字段和类型 |
+| Widget 实例 | 组合模板和查询，保存逻辑查询名到查询 ID 的绑定、字段映射、刷新策略和运行状态 |
 
-模板不携带用户的实际数据库路径、HTTP 凭据或具体 SQL；这些通过实例查询配置提供。同一个模板可绑定不同 SQLite/HTTP 数据源，单个实例也可同时使用两种来源。
+模板中的 `${quote.word}` 由逻辑查询名 `quote` 和模板字段 `word` 组成。多个实例可以选用同一个查询，各自设置映射和抽取状态
 
 ## 1.1 设计入口与客户端边界
 
@@ -257,11 +239,13 @@ Android/iOS 原生文本渲染器尚未接入本次字段，后续需按相同�
 }
 ```
 
-## 4. Datasource 与查询配置
+## 4. 数据源与查询配置
 
 ### SQLite
 
 - JSON、`.sql`、SQLite `.db` 导入后都必须转化并保存为 `data/<source-id>/sqlite.db`。
+- 外部文件入库前必须确认每张表的列类型，支持自动检测后手动调整。列类型仅含字符串、数字和布尔值，任何列均可为 `null`
+- JSON 对象对应一行，对象数组对应多行。缺失字段与显式 `null` 记为数据库 NULL，空字符串仍是字符串，数组和对象不能作为单元格
 - 默认查询表名为 `main`，不是 SQLite 的 schema 名。
 - 用户可通过“高级查询”自行定义只读 SQL，字段映射基于查询结果列。
 - 运行时查询导入后受管理的数据库，不直接依赖原始导入文件。
@@ -270,14 +254,14 @@ Android/iOS 原生文本渲染器尚未接入本次字段，后续需按相同�
 
 - HTTP 查询支持 URL、method 和 `headers` 配置。
 - Header 使用名称到值的映射，例如 `Accept` 和 `Authorization`。
-- HTTP 查询与 SQLite 查询是并列来源；“导入文件统一保存为 sqlite.db”不表示每次 HTTP 响应都必须转换成数据库。
+- HTTP 与 SQLite 是并列查询类型。HTTP 查询直接解析 JSON 响应
 - HTTP 响应通过字段映射提供模板需要的逻辑字段。
-- Token 等敏感 header 值引用本机凭据，不能将实际凭据随模板导出。下例的 `secrets.weatherToken` 是凭据引用语法草案，安全存储机制尚未实现。
+- Android 的 HTTPS 请求头可使用 `{{secrets.weatherToken}}` 引用本机凭据
 - 请求体、参数编码、响应路径语法、缓存和超时等详细规则后续确定。
 
 ## 5. 多查询 action
 
-`Template.Node.action` 可以绑定并触发多个 Datasource 的查询。模板只引用逻辑查询名，Widget 实例将名称解析到具体数据源和查询配置。
+`Template.Node.action` 可触发多个逻辑查询名，Widget 实例沿各自的绑定解析到查询库
 
 确认的行为类别包括刷新、打开 URL，以及触发指定查询。采用对象表达 action，便于携带参数：
 
@@ -293,40 +277,24 @@ Android/iOS 原生文本渲染器尚未接入本次字段，后续需按相同�
 }
 ```
 
-对应的 Widget 实例查询绑定示例：
+对应的 Widget 查询绑定中，`queryId` 指向查询库，`mapping` 的键是模板字段，值是查询结果的列名或 JSON 路径
 
 ```json
 {
-  "id": "home-widget",
-  "templateId": "discovery-card",
-  "queries": {
+  "queryBindings": {
     "weather": {
-      "datasourceId": "weather-api",
-      "url": "https://example.com/weather",
-      "method": "GET",
-      "headers": {
-        "Accept": "application/json",
-        "Authorization": "Bearer {{secrets.weatherToken}}"
-      },
-      "fieldMappings": {
-        "temperature": "temperature"
-      }
+      "queryId": "weather-query-id",
+      "mapping": { "temperature": "current.temp" }
     },
     "quote": {
-      "datasourceId": "local-library",
-      "query": "SELECT * FROM \"main\" ORDER BY RANDOM() LIMIT 1",
-      "fieldMappings": {
-        "word": "word"
-      }
+      "queryId": "quote-query-id",
+      "mapping": { "word": "term" }
     }
   }
 }
 ```
 
-上例假定 `weather-api` 已注册为 HTTP 来源，`local-library` 已注册为 SQLite 来源。`weather` 与 `quote` 是逻辑查询名，不是物理表名。
-随机 SQL 只用于说明词卡示例，不是默认查询，也不是大数据量下的性能方案。
-
-点击后执行这两个绑定查询，将结果分别更新到 `weather`、`quote` 命名空间，再更新依赖这些结果的节点。无需刷新未被 action 引用的其他查询。
+天气查询定义 HTTP 请求，词条查询引用 SQLite 数据源。小组件配置可选择查询记录中的结果字段并查看类型。结果默认保留同名字段，显式映射覆盖对应的模板字段。点击 action 后只更新其列出的逻辑查询名对应的数据
 
 其他 action 的表达示例：
 

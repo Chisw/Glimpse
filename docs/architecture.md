@@ -32,7 +32,7 @@ Glimpse 采用模块化、本地优先的架构。
 
 数据管理只负责提供结构化数据。
 
-模板协议负责描述 Widget 的节点树、布局、样式、逻辑字段和 action。Widget 实例绑定具体数据源查询，查询执行与渲染解耦。
+模板协议负责描述 Widget 的节点树、布局、样式、逻辑字段和 action。Widget 实例引用查询库中的查询并映射字段，查询执行与渲染解耦
 
 固定随机词语卡片是通用平台的示例，不是平台模型本身。完整对象与 JSON 草案见 [Widget 模型](widget-model.md)。
 
@@ -223,11 +223,10 @@ JSON、`.sql`、SQLite `.db` 仅代表输入格式。各格式经过识别、校
 
 ### data_sources
 
-记录 SQLite 或 HTTP 数据源；SQLite 的 database_path 指向导入后的 sqlite.db，HTTP 来源不要求数据库路径。以下表结构为建议草案，需随多查询模型细化。
+记录本地 SQLite 数据源，database_path 指向导入后的 sqlite.db
 
     id
     name
-    source_type
     original_filename
     database_path
     created_at
@@ -252,6 +251,17 @@ JSON、`.sql`、SQLite `.db` 仅代表输入格式。各格式经过识别、校
     display_name
     data_type
 
+### queries
+
+保存独立的取数定义。SQLite 查询引用数据源 ID，HTTP 查询保存请求定义
+
+    id
+    name
+    type
+    data_source_id  # 仅 SQLite
+    definition_json
+    result_fields_json
+
 ### templates
 
 记录本地模板。
@@ -273,19 +283,18 @@ JSON、`.sql`、SQLite `.db` 仅代表输入格式。各格式经过识别、校
     name
     platform
     template_id
-    queries_json
     config_json
     created_at
     updated_at
 
 ### widget_bindings
 
-记录 Widget 字段映射。
+记录实例中的逻辑查询名、查询引用与字段映射
 
-    id
     widget_instance_id
-    template_field
-    source_field
+    logical_query_name
+    query_id
+    field_mapping_json
 
 ### widget_refresh_state
 
@@ -309,7 +318,7 @@ JSON、`.sql`、SQLite `.db` 仅代表输入格式。各格式经过识别、校
 
 - 默认查询表名为 `main`，针对导入后受管理的 `sqlite.db` 执行。`main` 是表名，应作为标识符引用，避免与 SQLite 的同名数据库 schema 混淆。
 - 用户可以在“高级查询”中定义 SQL 查询语句；配置自定义语句后，运行时使用该语句获取数据。
-- Widget 实例保存逻辑查询名到具体 Datasource 和查询配置的绑定，同一实例可以包含多个 SQLite 或 HTTP 查询。
+- Widget 实例保存逻辑查询名到查询 ID 的绑定及字段映射，同一实例可以绑定多个 SQLite 或 HTTP 查询
 - 字段识别、预览和 Widget 字段映射统一基于当前查询的结果列，支持其他表、筛选、排序及组合查询。
 - 高级查询通过只读连接执行，不提供数据写入能力；动态参数使用参数绑定，不直接拼接到 SQL 中。
 - 查询目标不存在或语句无效时，返回明确错误供用户修改，不静默切换查询目标。
@@ -368,7 +377,8 @@ SQLite 与 HTTP 是并列的查询来源。SQLite 文件导入统一产出 `sqli
 5. 大文件导入应支持进度显示。
 6. 数据源更新应考虑已有 Widget 的字段映射兼容性。
 7. 原始字段名称与模板逻辑字段分离。
-8. JSON、SQL、SQLite 三条导入路径必须统一产出 `sqlite.db`，完成数据库写入与校验后才能将数据源标记为导入成功。
+8. JSON、SQL、SQLite 三条导入路径必须统一产出 `sqlite.db`。确认每列类型并通过数据校验后，才能写入数据源索引
+9. 合法列类型为字符串、数字、布尔值，所有列均可为 NULL。Android 将确认结果保存在数据源的 `types.json`，数据预览、模板数据读取和 SQLite 导出共用相同的类型解析，导出时将所选表的字段和数据写入单独数据库
 
 ---
 
@@ -438,7 +448,7 @@ Node 公共属性包含 padding、position、top、right、bottom、left、width
 
 ## 7.4.1 Node.action 与查询调度
 
-模板 action 使用逻辑查询引用，例如 `{"type":"query","queries":["weather","quote"]}`。Widget 实例保存对应的 Datasource 与查询配置；模板不直接执行 SQL 或携带 HTTP 凭据。
+模板 action 使用逻辑查询引用，例如 `{"type":"query","queries":["weather","quote"]}`。Widget 实例将逻辑名称解析为查询 ID，取数定义由独立查询库维护
 
 URL action 通过共享的绑定解析逻辑读取 `${query.field}`，对标量进行 URL 参数编码后生成链接；设计器配置预览与交互模拟共用该逻辑，原始表达式继续保存在模板中
 缺失或非标量字段保持可见占位符并提示，不能通过执行任意脚本完成替换
@@ -636,10 +646,9 @@ Android 是第一优先实现平台。
 不得只维护一个全局当前模板或当前词条。
 
 多个 Widget 可以使用不同：
-- 多个逻辑查询及其数据源、SQL / HTTP 请求、headers 和字段映射。
+- 各逻辑查询引用的查询 ID 及字段映射
 - 模板。
-- 筛选规则。
-- 刷新策略。
+- 刷新策略及各绑定的抽取状态
 
 ## 9.4 后台刷新
 
@@ -1164,4 +1173,10 @@ Escape 或窗口失去焦点取消当前选框，缩放、拖动节点继续使�
 
 ### Android 管理入口与持久化
 
-原生首页通过底部导航切换小组件、模板、数据源三个 Tab。小组件列表读取 Android AppWidgetManager，模板库保存通过共享协议校验的快照，数据源索引使用应用私有 SQLite，导入文件以数据源 ID 保存为独立的 SQLite 文件。模板配置可按查询名合并本地表首条记录，桌面实例继续保存可离线展示的数据与渲染快照
+原生首页通过底部导航切换小组件、模板、数据和设置四个 Tab。小组件列表包含应用本地保存的配置与 AppWidgetManager 中的桌面实例。固定到桌面成功时将已保存的配置复制到 Android 为其分配的小组件 ID，模板库保存通过共享协议校验的快照，数据源索引使用应用私有 SQLite，导入文件以数据源 ID 保存为独立的 SQLite 文件。「数据 → 查询」管理独立本机查询库。SQLite 字段预览使用与实时查询相同的只读 SQL，读取结果列名，通过表字段类型或限定行数的结果样本推断类型。保存 SQLite 查询时一并写入 `resultFields`，HTTP 查询可在主动预览响应后保存其字段和类型。字段信息随查询记录保存，供小组件配置选择
+
+
+Android 设置中的共享字体目录由系统文件选择器授予只读访问。字体名称索引与字体副本保存在应用私有目录，WebView 渲染器只通过应用内资源加载匹配的字体文件。桌面快照记录字体目录版本，目录更新后使用已保存的模板和数据重新渲染
+
+
+Android 小组件快照保存实例的 `queryBindings`、抽取状态和外观设置。刷新端在工作线程按稳定查询 ID 读取查询定义，取数并映射字段，再用 WebView 生成新位图。只有查询与渲染均成功才替换桌面快照，后台使用 JobScheduler 的周期任务。HTTPS 请求头通过独立的本机凭据存储解析引用

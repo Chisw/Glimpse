@@ -1,0 +1,11 @@
+<resources>
+    <string name="widget_description">一眼发现一个好词。点击卡片切换词条。</string>
+    <string name="widget_title">GLIMPSE / 每日一词</string>
+    <string name="demo_word">Serendipity</string>
+    <string name="demo_pronunciation">/ˌser.ənˈdɪp.ə.ti/ · noun</string>
+    <string name="demo_meaning">不期而遇的美好</string>
+    <string name="demo_example">Finding something beautiful when you weren’t looking for it.</string>
+    <string name="widget_hint">轻触发现下一个 →</string>
+    <string name="template_widget_label">Glimpse · 自定义模板</string>
+    <string name="template_placeholder">请在 Glimpse 的小组件页配置</string>
+</resources>

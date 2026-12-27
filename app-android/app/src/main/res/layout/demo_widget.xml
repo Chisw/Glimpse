@@ -1,0 +1,17 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_card" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="16dp" android:background="@drawable/widget_background">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/widget_title" android:textColor="#D8CEF9" android:textSize="10sp" android:letterSpacing="0.12" />
+    <TextView android:id="@+id/word" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:text="@string/demo_word" android:textColor="#FFF9EF"
+        android:textSize="26sp" android:fontFamily="serif" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:id="@+id/pronunciation" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="3dp" android:text="@string/demo_pronunciation" android:textColor="#BDB7CD" android:textSize="10sp" />
+    <TextView android:id="@+id/meaning" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:text="@string/demo_meaning" android:textColor="#F5CF8D" android:textSize="15sp" android:maxLines="2" android:ellipsize="end" />
+    <TextView android:id="@+id/example" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:layout_marginTop="6dp" android:text="@string/demo_example" android:textColor="#DBD6E3" android:textSize="11sp" android:maxLines="3" android:ellipsize="end" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:text="@string/widget_hint" android:textColor="#D8CEF9" android:textSize="10sp" />
+</LinearLayout>
